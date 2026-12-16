@@ -56,9 +56,11 @@ A number carries its source.
 - [ ] **The toolchain is an inventory of versions, chosen per test, and the job
       has no network.**
       Goal: the runner keeps `<root>/tools/<name>/<version>/bin`, a test
-      directory may pin its versions in `werkzeuge.txt`, a run gets a PATH of
-      exactly those, and an unresolvable version aborts the run with a clear
-      message. The versions that ran are recorded in the proof.
+      directory may pin its versions in `werkzeuge.txt` (`name==version`, binary
+      names), a run gets a PATH of exactly those, and an unresolvable version
+      aborts the run with a clear message. The versions that ran are recorded in
+      the proof. Initial inventory: ruff, shellcheck, ty, actionlint, bash, git,
+      python3, tzdata, age (age and age-keygen).
       Blocker: the pin files in the test directories (a change on the caller
       side; the form is agreed).
 
