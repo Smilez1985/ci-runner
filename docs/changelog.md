@@ -17,6 +17,11 @@ what is different.
   afterwards — the runner supplies `CI_ART`, `CI_KERNEL`, `CI_ROOTFS`,
   `CI_ARCH`, `CI_KERNE` as environment and never edits the JSON; and the
   toolchain is pinned inside the runner's userland because a job has no network.
+- Corrected again by the first caller: the place of a run does not change what
+  it proves. A green proof from the runner is as good for publishing and for
+  installing as one from the requester — `umgebung` stays mandatory as a record
+  of origin, not as a veto. Device-specific checks belong after installing, on
+  the device that installs.
 - Three corrections from the first caller, taken into the design: the runner is
   itself a device with root and Shizuku, so device tests are **not** skipped —
   the proof records `instanz`, `geraet` and measured `CI_ROOT` / `CI_SHIZUKU`;

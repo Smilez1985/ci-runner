@@ -90,13 +90,18 @@ Device tests must not be skipped silently on the runner while the proof stays
 green — they are meant to run here, because the runner is a real device with
 root and Shizuku.
 
-What the proof means is still narrower than a local one: it says *green on
-this instance*, not *green on the requester's device*. Device tests that
-concern the requester itself (its own doorbell, its own routes) stay with the
-requester; everything device-independent can run here. A foreign proof permits
-publishing; installing onto a device is decided by a run on that device — and
-if the target is the runner itself, by the runner's own proof and its own
-identity.
+**The place of a run does not change what it proves.** The chain is: one
+commit in a bundle, the tests on that commit, a proof carrying the commit and
+the environment. If commit and tests are the same, the location adds nothing to
+the content — a green proof from the runner is as good for publishing and for
+installing as one from the requester.
+
+`umgebung` is therefore mandatory as a **record of origin**, not as a veto: it
+lets a reader place a red result (a test window can fail on a different kernel
+without anything being wrong) and distrust an odd green one. Tests that concern
+one specific device — its own doorbell, its own routes — are not part of the
+content proof at all; they are a check after installing, and they belong to the
+device that installs.
 
 ### Pinned tools, chosen per test
 
