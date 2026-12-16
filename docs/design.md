@@ -28,7 +28,7 @@ The name is derived from the token, never read from the payload.
 
 | Tool | Input | Output |
 |---|---|---|
-| `ci_starten` | `bundle` (base64 of `git bundle --all`), `sha` | `id`, `zustand` |
+| `ci_starten` | `bundle` (base64 of `git bundle --all`), `sha`, optional `voll` (default `false`) | `id`, `zustand` |
 | `ci_stand` | `id` | `zustand`, `schritt`, `sekunden`, `letzte_zeile` |
 | `ci_ergebnis` | `id` | `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
 | `ci_abbrechen` | `id` | `zustand` |
@@ -39,8 +39,10 @@ check out `sha`, run `sh ci/beleg_abschluss.sh <sha>` **unchanged**. Whether to
 run everything or only what changed is decided inside the script from its own
 proof cache — a caller parameter would be a second opinion about selection.
 
-To force a full run, the caller sets the environment variable the script
-already reads (`BELEG_VOLL=1`); the interface needs no field for it.
+`voll: true` asks for a full run; the runner translates it into the environment
+variable the script already reads (`BELEG_VOLL=1`). The flag is not written into
+the commit — a run flag stored in the repository would make the same commit mean
+two different things.
 
 ## 3. Job lifecycle
 
@@ -74,9 +76,17 @@ and the repository's proof script records them:
 | `CI_ARCH` | `aarch64` |
 | `CI_KERNE` | core count |
 
+A variable that is missing is recorded as `null`, never as a default — a record
+that claims a value nobody measured is worse than a gap.
+
 Without that field a reader cannot tell a device proof from a runner proof, and
 device-only tests (root tools, hardware access) would be skipped on the runner
 while the proof stayed green.
+
+What such a proof means is narrower than a local one: it says *green on this
+machine*, not *green on the requester's device*. A foreign proof should permit
+publishing, not installing onto a device — that decision stays with a run on
+the device itself.
 
 The toolchain inside the userland is **pinned to the repository's own pin file**
 and installed when the runner is set up, never fetched per job: a job has no
@@ -87,7 +97,7 @@ network. A pin change is a runner update and is announced to the callers.
 | Limit | Value | Why |
 |---|---|---|
 | Wall clock per job | 120 minutes by default, configurable, cancellable | a hung job must not hold the device overnight |
-| Bundle size | 64 MB | measured job bundles run 8–17 MB; an order of magnitude above is suspicious |
+| Bundle size | 64 MB **unpacked** | measured job bundles run 8–17 MB; base64 makes the request about a third larger, so the limit is on the bundle, not on the string |
 | Concurrent jobs | 1 by default; 2 allowed | 4 cores: measured, one comfortable, two tight |
 | Disk | job directory under a bounded quota; old jobs cleaned on start | a leak of 100 MB job trees fills a phone over weeks |
 

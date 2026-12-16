@@ -17,5 +17,11 @@ what is different.
   afterwards — the runner supplies `CI_ART`, `CI_KERNEL`, `CI_ROOTFS`,
   `CI_ARCH`, `CI_KERNE` as environment and never edits the JSON; and the
   toolchain is pinned inside the runner's userland because a job has no network.
+- Interface refined after review with the first caller: `ci_starten` takes an
+  optional `voll` (translates to the script's `BELEG_VOLL=1`, never stored in
+  the commit); the 64 MB limit is on the unpacked bundle because base64 inflates
+  the request by about a third; a missing environment value is recorded as
+  `null`, never as a default; and a foreign proof permits publishing, not
+  installing onto a device.
 - The first gate is a measurement, not a task: a minimal APK must actually be
   built on the device before any code is written.
