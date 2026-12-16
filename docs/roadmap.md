@@ -81,9 +81,10 @@ A number carries its source.
       Blocker: none.
 
 - [ ] **No run ends without a message.**
-      Goal: every exit — success, red, cancel, timeout — posts
-      `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` to the submitting
-      instance; the job itself posts nothing.
+      Goal: every terminal state posts to the submitting instance —
+      `CI <kennung>: rc=<n>`, `CI <kennung>: abgebrochen`,
+      `CI <kennung>: gescheitert` with the reason, and `CI abgelehnt: <grund>`
+      when the submission itself is refused. The job itself posts nothing.
       Blocker: none.
 
 - [ ] **The safety floor**: positive list (empty means the service does not

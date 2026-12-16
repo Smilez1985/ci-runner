@@ -25,6 +25,11 @@ what is different.
   versions that ran go into the proof; and every run ends with a message —
   `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` — while the job itself
   posts nothing.
+- Every terminal state posts, including the two that used to vanish quietly:
+  a run that could not start posts `CI <kennung>: gescheitert` **with the reason**,
+  and a submission refused outright posts `CI abgelehnt: <grund>` with no id —
+  otherwise a rejected call is indistinguishable from a message that never
+  arrived.
 - Interface refined after review with the first caller: `ci_starten` takes an
   optional `voll` (translates to the script's `BELEG_VOLL=1`, never stored in
   the commit); the 64 MB limit is on the unpacked bundle because base64 inflates

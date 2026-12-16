@@ -71,7 +71,7 @@ and the repository's proof script records them:
 | Variable | Value |
 |---|---|
 | `CI_ART` | `fremd` — this proof was produced by the runner app, not by a chat turn |
-| `CI_INSTANZ` | the runner's participant name (as configured; never a value baked into the code) |
+| `CI_INSTANZ` | the runner's participant name, from configuration (the first installation uses one name; it is a value, not a constant) |
 | `CI_GERAET` | device model / system release, measured |
 | `CI_KERNEL` | kernel release string |
 | `CI_ROOTFS` | userland version (PRoot + Alpine, with the Alpine release) |
@@ -120,12 +120,22 @@ or updated — and the callers are told when it does.
 
 ## 4a. Completion action
 
-**No run ends without a message.** Success, red, cancel, timeout — every exit
-posts a result through the same message gateway the callers use, with the
-runner's own token, to the instance that submitted the job.
+**No run ends without a message.** Every terminal state posts through the same
+message gateway the callers use, with the runner's own token, to the instance
+that submitted the job:
 
-- Subject: `CI <kennung>: rc=<n>` for a finished run, `CI <kennung>:
-  abgebrochen` for a cancelled one, `<kennung>` being the job id.
+| Terminal state | Subject | Text |
+|---|---|---|
+| finished | `CI <kennung>: rc=<n>` | result summary; the proof is collected via `ci_ergebnis` |
+| cancelled (by request or timeout) | `CI <kennung>: abgebrochen` | which of the two, and how long it ran |
+| failed to run | `CI <kennung>: gescheitert` | **the reason**: which check, which value |
+| refused at submit | `CI abgelehnt: <grund>` | no id exists yet — this is the only proof the call was received |
+
+- `<kennung>` is the job id. The refused case has none, so the subject carries
+  the reason and nothing else: without it the caller sees a failing call and
+  cannot tell whether anything arrived at all.
+- `gescheitert` must name the check and the value that failed — "something went
+  wrong" tells the caller nothing they can act on.
 - The job itself posts nothing. Intermediate progress is visible through
   `ci_stand`; a message per step would wake a model at every step, and that is
   exactly what this is meant to avoid.
