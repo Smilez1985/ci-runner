@@ -56,24 +56,34 @@ A number carries its source.
       Blocker: none. The names are the caller's language because the first
       caller is written in it.
 
-- [ ] **The toolchain is pinned inside the runner's userland, and the job has no
-      network.**
-      Goal: the versions the repository pins (ruff, shellcheck, bash, tzdata)
-      are installed when the runner is set up; a job never fetches anything.
-      When a pin changes the runner is updated and the callers are told.
-      Blocker: none.
+- [ ] **The toolchain is an inventory of versions, chosen per test, and the job
+      has no network.**
+      Goal: the runner keeps `<root>/tools/<name>/<version>/bin`, a test
+      directory may pin its versions in `werkzeuge.txt`, a run gets a PATH of
+      exactly those, and an unresolvable version aborts the run with a clear
+      message. The versions that ran are recorded in the proof.
+      Blocker: the pin files in the test directories (a change on the caller
+      side; the form is agreed).
 
 - [ ] **The environment contract: the repository writes the record, the runner
       supplies the facts.**
-      Goal: the runner passes `CI_ART=fremd`, `CI_KERNEL`, `CI_ROOTFS`,
-      `CI_ARCH`, `CI_KERNE` as environment variables into the job; the proof
-      script records them in its JSON. The runner never edits the JSON.
+      Goal: the runner passes `CI_ART=fremd`, `CI_INSTANZ`, `CI_GERAET`,
+      `CI_KERNEL`, `CI_ROOTFS`, `CI_ARCH`, `CI_KERNE`, `CI_ROOT`, `CI_SHIZUKU`
+      as environment into the job; the proof script records them in its JSON.
+      `CI_ROOT` and `CI_SHIZUKU` are measured per job. The runner never edits
+      the JSON.
       Blocker: the proof script must learn to read them (a change on the caller
       side, not here).
 
 - [ ] **Limits are enforced, not documented**: 120 minutes per job and
       cancellable, 64 MB bundle, one concurrent job by default (two allowed),
       a disk quota per job directory, old jobs cleaned on start.
+      Blocker: none.
+
+- [ ] **No run ends without a message.**
+      Goal: every exit — success, red, cancel, timeout — posts
+      `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` to the submitting
+      instance; the job itself posts nothing.
       Blocker: none.
 
 - [ ] **The safety floor**: positive list (empty means the service does not

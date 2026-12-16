@@ -17,6 +17,14 @@ what is different.
   afterwards — the runner supplies `CI_ART`, `CI_KERNEL`, `CI_ROOTFS`,
   `CI_ARCH`, `CI_KERNE` as environment and never edits the JSON; and the
   toolchain is pinned inside the runner's userland because a job has no network.
+- Three corrections from the first caller, taken into the design: the runner is
+  itself a device with root and Shizuku, so device tests are **not** skipped —
+  the proof records `instanz`, `geraet` and measured `CI_ROOT` / `CI_SHIZUKU`;
+  tools are pinned **per test directory** (`werkzeuge.txt`) against an inventory
+  of versions, an unresolvable pin aborts instead of falling back, and the
+  versions that ran go into the proof; and every run ends with a message —
+  `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` — while the job itself
+  posts nothing.
 - Interface refined after review with the first caller: `ci_starten` takes an
   optional `voll` (translates to the script's `BELEG_VOLL=1`, never stored in
   the commit); the 64 MB limit is on the unpacked bundle because base64 inflates

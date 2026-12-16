@@ -70,27 +70,70 @@ and the repository's proof script records them:
 
 | Variable | Value |
 |---|---|
-| `CI_ART` | `fremd` — this proof was produced off the device |
+| `CI_ART` | `fremd` — this proof was produced by the runner app, not by a chat turn |
+| `CI_INSTANZ` | the runner's participant name (as configured; never a value baked into the code) |
+| `CI_GERAET` | device model / system release, measured |
 | `CI_KERNEL` | kernel release string |
 | `CI_ROOTFS` | userland version (PRoot + Alpine, with the Alpine release) |
 | `CI_ARCH` | `aarch64` |
 | `CI_KERNE` | core count |
+| `CI_ROOT` | `ja` / `nein` — whether root actually was available inside this job |
+| `CI_SHIZUKU` | `ja` / `nein` — whether the Shizuku call path actually worked inside this job |
 
-A variable that is missing is recorded as `null`, never as a default — a record
-that claims a value nobody measured is worse than a gap.
+`CI_ROOT` and `CI_SHIZUKU` are measured per job, not announced by the runner:
+a device test that ran without the privilege it assumed must not look like one
+that had it. The proof script writes them into `umgebung` as measured values;
+a variable that is missing is recorded as `null`, never as a default.
 
-Without that field a reader cannot tell a device proof from a runner proof, and
-device-only tests (root tools, hardware access) would be skipped on the runner
-while the proof stayed green.
+Without that field a reader cannot tell a device proof from a runner proof.
+Device tests must not be skipped silently on the runner while the proof stays
+green — they are meant to run here, because the runner is a real device with
+root and Shizuku.
 
-What such a proof means is narrower than a local one: it says *green on this
-machine*, not *green on the requester's device*. A foreign proof should permit
-publishing, not installing onto a device — that decision stays with a run on
-the device itself.
+What the proof means is still narrower than a local one: it says *green on
+this instance*, not *green on the requester's device*. Device tests that
+concern the requester itself (its own doorbell, its own routes) stay with the
+requester; everything device-independent can run here. A foreign proof permits
+publishing; installing onto a device is decided by a run on that device — and
+if the target is the runner itself, by the runner's own proof and its own
+identity.
 
-The toolchain inside the userland is **pinned to the repository's own pin file**
-and installed when the runner is set up, never fetched per job: a job has no
-network. A pin change is a runner update and is announced to the callers.
+### Pinned tools, chosen per test
+
+Tools are not pinned once for the whole run. The runner keeps a versioned
+inventory on disk — `<root>/tools/<name>/<version>/bin/…` — and each test
+directory may carry a file `werkzeuge.txt` in the same format as the
+repository's pin file (`name==version` per line).
+
+For a run the runner builds a `PATH` from exactly those versions and hands it
+to the child process.
+
+- No `werkzeuge.txt` in a test directory: the repository's global pin applies.
+- A version named there that is not in the inventory: **the run aborts with a
+  clear message**. It never falls back to another version that happens to be
+  installed — that is how a run turns green against the wrong toolchain.
+- The versions that actually ran are written into the proof, per tool name.
+  Without them "green" is not reproducible a week later.
+
+A job has no network, so the inventory changes only when the runner is set up
+or updated — and the callers are told when it does.
+
+## 4a. Completion action
+
+**No run ends without a message.** Success, red, cancel, timeout — every exit
+posts a result through the same message gateway the callers use, with the
+runner's own token, to the instance that submitted the job.
+
+- Subject: `CI <kennung>: rc=<n>` for a finished run, `CI <kennung>:
+  abgebrochen` for a cancelled one, `<kennung>` being the job id.
+- The job itself posts nothing. Intermediate progress is visible through
+  `ci_stand`; a message per step would wake a model at every step, and that is
+  exactly what this is meant to avoid.
+- The post is the final step and is retried on failure — a held message is
+  better than a silent one.
+
+That rule exists because of a measured loss: three runs died silently in one
+night, and nobody learned it from the runner.
 
 ## 5. Limits
 
