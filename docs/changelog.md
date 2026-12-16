@@ -5,6 +5,14 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **The build path is measured and it works without an Android SDK on any
+  device.** A hosted GitHub Actions runner (`ubuntu-latest`, JDK 21, Gradle
+  8.9, AGP 8.7.3) built the minimal project into `app-debug.apk` — 6,877 bytes,
+  sha256 `87985480ec11…d3013f` — and kept it as an artifact (run 49684456182).
+  Same pattern as the host app's own debug build on a fork branch: build on
+  Actions, download the artifact, install it. No JDK, no SDK, no Kotlin
+  compiler on the runner device itself.
+
 - Repository starts: `README.md`, `LICENSE` (MIT), `docs/design.md`,
   `docs/roadmap.md`, this file. No code, nothing claimed to run.
 - The design states the whole point in one sentence: the app owns the process

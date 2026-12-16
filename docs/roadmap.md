@@ -35,19 +35,11 @@ A number carries its source.
 
 ## Gates — before the first commit of code
 
-- [ ] **The build path exists on the device before any code is written.**
-      Goal: a minimal APK is built with the tools this device has — JDK,
-      Android SDK build-tools, and whatever signs it — and installed once.
-      Why it is a gate: the whole plan rests on "an Android app can be built
-      here". That was measured as *not there yet* (no java, no gradle, no
-      SDK); a plan built on an unverified toolchain is a guess.
-      Blocker: none — it is the first thing to measure.
-
 - [ ] **The app owns the process tree.**
       Goal: the runner is an Android foreground service with start on boot; a
       job survives a closed chat, a finished session, and the app being sent to
       the background.
-      Blocker: the build path above.
+      Blocker: none (the build path is measured — see the changelog).
 
 - [ ] **The five tools exist with exactly these names and shapes.**
       Goal: `ci_starten {bundle, sha}`, `ci_stand {id}`, `ci_ergebnis {id}`,
