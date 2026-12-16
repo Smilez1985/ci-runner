@@ -73,13 +73,26 @@ and the repository's proof script records them:
 | `CI_ART` | `ci-runner` — the identity the proof was produced under |
 | `CI_INSTANZ` | the runner's participant name at the gateway (`ci-runner`; with several runners `ci-runner-1`, `-2`) |
 | `CI_RECHNER` | the host the runner runs on, from its own configuration |
-| `CI_OS` | the system release, measured — from the Android build properties (`ro.build.version.release` / SDK), **not** from `uname -r`: a kernel branch name such as `android15-8` is not the system version |
+| `CI_OS_FASSUNG` | the system release, measured — from the Android build properties (`ro.build.version.release` / SDK), **not** from `uname -r`: a kernel branch name such as `android15-8` is not the system version |
 | `CI_KERNEL` | kernel release string |
 | `CI_ROOTFS` | userland version (PRoot + Alpine, with the Alpine release) |
 | `CI_ARCH` | `aarch64` |
 | `CI_KERNE` | core count |
 | `CI_ROOT` | `ja` / `nein` — whether root actually was available inside this job |
 | `CI_SHIZUKU` | `ja` / `nein` — whether the Shizuku call path actually worked inside this job |
+| `CI_WERKZEUGE` | JSON object, tool name → version, the versions that actually ran |
+
+The repository reads exactly these names and writes them as `umgebung`
+`{art, instanz, rechner, os_fassung, kernel, rootfs, arch, kerne, root, shizuku,
+werkzeuge}`; `kerne` is an integer, `root`/`shizuku` accept `ja`/`nein` or
+`true`/`false`, `werkzeuge` is a JSON object. A missing value becomes `null`,
+never a default.
+
+**Wire.** MCP over HTTP (streamable HTTP), JSON-RPC 2.0: `initialize`, then
+`tools/call` — the same shape the message gateway speaks. Endpoint is the root
+of the listener, `Authorization: Bearer <token>`; the participant name is
+derived from the token. The runner's address and token live in the caller's
+configuration (a server entry like the gateway's), not in code.
 
 The runner is a **normal participant** at the message gateway, not an anonymous
 service: it has its own name and token, signs in like every other participant

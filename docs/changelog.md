@@ -38,6 +38,10 @@ what is different.
   versions that ran go into the proof; and every run ends with a message —
   `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` — while the job itself
   posts nothing.
+- Environment names fixed with the repository side: `CI_OS_FASSUNG` (not
+  `CI_OS`) and `CI_WERKZEUGE` (JSON object name → version) added; the wire is
+  named: MCP over HTTP, JSON-RPC `initialize` + `tools/call`, `Authorization:
+  Bearer`, endpoint at the listener root.
 - The runner is a participant with its own identity, not an anonymous "foreign"
   one: its own name and token at the gateway (`ci-runner`, `ci-runner-1` …),
   signed in like any other. The proof records `art: ci-runner`, `instanz`,
