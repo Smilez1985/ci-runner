@@ -1,0 +1,21 @@
+# Changelog
+
+Notable changes, per release, newest first. Written for whoever needs to know
+what is different.
+
+## Unreleased — scaffold
+
+- Repository starts: `README.md`, `LICENSE` (MIT), `docs/design.md`,
+  `docs/roadmap.md`, this file. No code, nothing claimed to run.
+- The design states the whole point in one sentence: the app owns the process
+  tree, not a chat turn. From it follow a foreground service, five MCP tools
+  (`ci_starten`, `ci_stand`, `ci_ergebnis`, `ci_abbrechen`, `ci_kapazitaet`),
+  a job lifecycle, and a fixed command line: `sh ci/beleg_abschluss.sh <sha>`
+  on an unpacked bundle, unchanged.
+- Two decisions recorded because they were argued:
+  the proof JSON is written by the repository that measured, not by the runner
+  afterwards — the runner supplies `CI_ART`, `CI_KERNEL`, `CI_ROOTFS`,
+  `CI_ARCH`, `CI_KERNE` as environment and never edits the JSON; and the
+  toolchain is pinned inside the runner's userland because a job has no network.
+- The first gate is a measurement, not a task: a minimal APK must actually be
+  built on the device before any code is written.

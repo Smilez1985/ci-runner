@@ -1,0 +1,135 @@
+# Design
+
+The contract between a caller and the runner, the lifecycle of a job, and the
+limits that keep one bad job from taking the device with it.
+
+Undecided things are named at the end. A design document that silently decides
+by omitting is worse than one that admits the hole.
+
+---
+
+## 1. The one thing this must be
+
+**The app owns the process tree — not a chat turn.**
+
+Everything else follows from that. A job is not started by an agent session, so
+it cannot be killed by a session ending, a handover, or the app being sent to
+the background. It is started by an Android foreground service with start on
+boot, and a job that was running when something killed the process is either
+resumed from a checkpoint or reported as interrupted — never silently gone.
+
+That distinction is the whole product. A runner that dies with the thing that
+started it adds nothing.
+
+## 2. Interface
+
+MCP over HTTP with a bearer token — the same shape the callers already speak.
+The name is derived from the token, never read from the payload.
+
+| Tool | Input | Output |
+|---|---|---|
+| `ci_starten` | `bundle` (base64 of `git bundle --all`), `sha` | `id`, `zustand` |
+| `ci_stand` | `id` | `zustand`, `schritt`, `sekunden`, `letzte_zeile` |
+| `ci_ergebnis` | `id` | `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
+| `ci_abbrechen` | `id` | `zustand` |
+| `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze` |
+
+Execution is fixed and has no parameters beyond the commit: unpack the bundle,
+check out `sha`, run `sh ci/beleg_abschluss.sh <sha>` **unchanged**. Whether to
+run everything or only what changed is decided inside the script from its own
+proof cache — a caller parameter would be a second opinion about selection.
+
+To force a full run, the caller sets the environment variable the script
+already reads (`BELEG_VOLL=1`); the interface needs no field for it.
+
+## 3. Job lifecycle
+
+| State | Means | Leaves when |
+|---|---|---|
+| `genommen` | Bundle arrived, size and sha checked | unpacking starts |
+| `laeuft` | The script runs in the throwaway directory | it exits, timeout, or cancel |
+| `fertig` | Result stored: rc, duration, proof JSON, log tail | collected, then expired |
+| `abgebrochen` | Cancel asked and the process is gone | result is collected or expired |
+| `gescheitert` | Could not start: bad bundle, unknown sha, no space | — |
+
+Steps in order, each one recorded so `ci_stand` can name the current one:
+receive → verify → unpack → checkout → run → collect → clean.
+
+The result is kept after the job for a bounded time so a caller that was offline
+can still collect it; after that the job directory is removed.
+
+## 4. Environment contract
+
+The proof JSON is written by the thing that measured, not by the runner
+afterwards — a report about itself from the reporter is worth nothing.
+
+So the runner passes its facts as environment variables into the child process
+and the repository's proof script records them:
+
+| Variable | Value |
+|---|---|
+| `CI_ART` | `fremd` — this proof was produced off the device |
+| `CI_KERNEL` | kernel release string |
+| `CI_ROOTFS` | userland version (PRoot + Alpine, with the Alpine release) |
+| `CI_ARCH` | `aarch64` |
+| `CI_KERNE` | core count |
+
+Without that field a reader cannot tell a device proof from a runner proof, and
+device-only tests (root tools, hardware access) would be skipped on the runner
+while the proof stayed green.
+
+The toolchain inside the userland is **pinned to the repository's own pin file**
+and installed when the runner is set up, never fetched per job: a job has no
+network. A pin change is a runner update and is announced to the callers.
+
+## 5. Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| Wall clock per job | 120 minutes by default, configurable, cancellable | a hung job must not hold the device overnight |
+| Bundle size | 64 MB | measured job bundles run 8–17 MB; an order of magnitude above is suspicious |
+| Concurrent jobs | 1 by default; 2 allowed | 4 cores: measured, one comfortable, two tight |
+| Disk | job directory under a bounded quota; old jobs cleaned on start | a leak of 100 MB job trees fills a phone over weeks |
+
+A job over its limit is stopped with a named reason; it is not silently killed.
+
+## 6. Security
+
+- **Positive list.** Only named participants may submit, the name comes from
+  the presented token, and the list lives in configuration — not in code — so
+  another participant can be added without shipping a new build. An empty list
+  means the service does not start.
+- **A throwaway directory, never a shared one.** The bundle is unpacked into a
+  fresh directory per job; nothing from a job is written where a caller could
+  read it later, and nothing from the device is mounted read-write into it.
+- **No network token in the child.** The job process does not inherit the
+  runner's token or the gateway's credentials — leak into a test log is the
+  failure this prevents.
+- **Size and sha checked before unpack.** A bundle that fails either is refused
+  before anything runs.
+
+## 7. Failure model
+
+| What happens | What the runner does |
+|---|---|
+| The app is killed during a job | The service is restarted; the job is reported `gescheitert` with the reason unless it was resumed from a checkpoint |
+| The caller disappears | The job finishes; the result stays until collected or expired |
+| The bundle is corrupt or the sha is unknown | Refused before unpacking, with the reason |
+| Disk full | Job refused at receive; current job stopped with a named reason |
+| Two jobs at once | Second waits for a slot, or is refused if the queue is full — never both at once |
+| Timeout | Cancelled, rc recorded as timeout, directory cleaned |
+
+## 8. Deliberately undecided
+
+- **Rootfs layout on the device** — where the PRoot rootfs lives and who owns
+  it. Configuration value, decided when the installer exists.
+- **How the service is kept alive** (boot receiver + foreground service type,
+  or an init hook) — whichever is reliable on the target device; measured, not
+  assumed.
+- **Checkpointed resume** — whether a job survives an app kill, or is simply
+  reported as interrupted. Start with "reported"; resume only if the measured
+  loss justifies the complexity.
+- **Posting results to the caller** — polling (`ci_ergebnis`) is the required
+  path; pushing a notification through the message gateway is optional and
+  comes later.
+- **Authentication details** — token format, rotation, where tokens live.
