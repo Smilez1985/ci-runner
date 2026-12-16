@@ -30,6 +30,11 @@ what is different.
   versions that ran go into the proof; and every run ends with a message —
   `CI <kennung>: rc=<n>` or `CI <kennung>: abgebrochen` — while the job itself
   posts nothing.
+- The runner is a participant with its own identity, not an anonymous "foreign"
+  one: its own name and token at the gateway (`ci-runner`, `ci-runner-1` …),
+  signed in like any other. The proof records `art: ci-runner`, `instanz`,
+  `rechner`, and the system release taken from the Android build properties —
+  a kernel branch name like `android15-8` is not an OS version.
 - Every terminal state posts, including the two that used to vanish quietly:
   a run that could not start posts `CI <kennung>: gescheitert` **with the reason**,
   and a submission refused outright posts `CI abgelehnt: <grund>` with no id —

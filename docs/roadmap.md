@@ -56,6 +56,11 @@ A number carries its source.
       Blocker: none. The names are the caller's language because the first
       caller is written in it.
 
+- [ ] **The runner is a participant with its own identity.**
+      Goal: own name and token at the gateway (`ci-runner`, `ci-runner-1` …),
+      signed in like every other participant; results arrive from that name.
+      Blocker: a token for the runner (the gateway operator creates it).
+
 - [ ] **The toolchain is an inventory of versions, chosen per test, and the job
       has no network.**
       Goal: the runner keeps `<root>/tools/<name>/<version>/bin`, a test
@@ -67,11 +72,12 @@ A number carries its source.
 
 - [ ] **The environment contract: the repository writes the record, the runner
       supplies the facts.**
-      Goal: the runner passes `CI_ART=fremd`, `CI_INSTANZ`, `CI_GERAET`,
-      `CI_KERNEL`, `CI_ROOTFS`, `CI_ARCH`, `CI_KERNE`, `CI_ROOT`, `CI_SHIZUKU`
-      as environment into the job; the proof script records them in its JSON.
-      `CI_ROOT` and `CI_SHIZUKU` are measured per job. The runner never edits
-      the JSON.
+      Goal: the runner passes `CI_ART=ci-runner`, `CI_INSTANZ`, `CI_RECHNER`,
+      `CI_OS`, `CI_KERNEL`, `CI_ROOTFS`, `CI_ARCH`, `CI_KERNE`, `CI_ROOT`,
+      `CI_SHIZUKU` as environment into the job; the proof script records them
+      in its JSON. `CI_OS` comes from the Android build properties, not from
+      `uname -r`. `CI_ROOT` and `CI_SHIZUKU` are measured per job. The runner
+      never edits the JSON.
       Blocker: the proof script must learn to read them (a change on the caller
       side, not here).
 
@@ -108,7 +114,7 @@ A number carries its source.
 
 ### Phase 2 — the caller side
 
-- [ ] A third mode `fremd` in the caller's delivery script: upload the bundle,
+- [ ] A third mode in the caller's delivery script for the runner participant: upload the bundle,
       remember the id, collect the result, send it on as a post.
 - [ ] Trial run with one small commit (a single skill, a few tests); the two
       results must agree.

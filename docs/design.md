@@ -70,15 +70,21 @@ and the repository's proof script records them:
 
 | Variable | Value |
 |---|---|
-| `CI_ART` | `fremd` — this proof was produced by the runner app, not by a chat turn |
-| `CI_INSTANZ` | the runner's participant name, from configuration (the first installation uses one name; it is a value, not a constant) |
-| `CI_GERAET` | device model / system release, measured |
+| `CI_ART` | `ci-runner` — the identity the proof was produced under |
+| `CI_INSTANZ` | the runner's participant name at the gateway (`ci-runner`; with several runners `ci-runner-1`, `-2`) |
+| `CI_RECHNER` | the host the runner runs on, from its own configuration |
+| `CI_OS` | the system release, measured — from the Android build properties (`ro.build.version.release` / SDK), **not** from `uname -r`: a kernel branch name such as `android15-8` is not the system version |
 | `CI_KERNEL` | kernel release string |
 | `CI_ROOTFS` | userland version (PRoot + Alpine, with the Alpine release) |
 | `CI_ARCH` | `aarch64` |
 | `CI_KERNE` | core count |
 | `CI_ROOT` | `ja` / `nein` — whether root actually was available inside this job |
 | `CI_SHIZUKU` | `ja` / `nein` — whether the Shizuku call path actually worked inside this job |
+
+The runner is a **normal participant** at the message gateway, not an anonymous
+service: it has its own name and token, signs in like every other participant
+(`klingel_wach`), and its results arrive from that name. That makes the origin
+of a proof a fact the gateway enforces rather than a sentence in a document.
 
 `CI_ROOT` and `CI_SHIZUKU` are measured per job, not announced by the runner:
 a device test that ran without the privilege it assumed must not look like one
