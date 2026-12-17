@@ -20,12 +20,13 @@ public final class Auftrag {
     public long groesse = -1;
     public String sha256 = "";
     public boolean voll = false;
+    public String seit = "";
 
     private static Set<String> felder(String op) {
         Set<String> s = new HashSet<>();
         if ("ci_starten".equals(op)) {
             s.add("kennung"); s.add("sha"); s.add("datei"); s.add("nr");
-            s.add("groesse"); s.add("sha256"); s.add("voll");
+            s.add("groesse"); s.add("sha256"); s.add("voll"); s.add("seit");
         } else if ("ci_stand".equals(op) || "ci_abbrechen".equals(op)) {
             s.add("kennung");
         } else if ("ci_kapazitaet".equals(op)) {
@@ -76,6 +77,11 @@ public final class Auftrag {
         if (!a.sha256.matches("[0-9a-fA-F]{64}"))
             throw new IllegalArgumentException("sha256 ist kein 64-stelliger Hex-Wert");
         if (a.groesse <= 0) throw new IllegalArgumentException("groesse muss positiv sein");
+        String seit = kv.get("seit");
+        if (seit != null) {
+            if (!seit.matches("[0-9a-f]{40}")) throw new IllegalArgumentException("seit ist kein 40-stelliger Hex-Wert");
+            a.seit = seit;
+        }
         String voll = kv.get("voll");
         if (voll != null) {
             if ("ja".equals(voll)) a.voll = true;

@@ -14,22 +14,25 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
 /**
  * The foreground service that owns the runner's process tree.
  *
- * It is a send-only participant at the message gateway: it polls the order
- * chain (GET /gross?name=ci-auftrag&meta=1), downloads a new order file and
- * a new bundle through the gateway's file path, runs the job through the
- * configured executor script, and posts the result under its own name.
+ * Two ways in, one job model:
+ *   - MCP over HTTP (McpServer, port 8916): the tools ci_starten, ci_stand,
+ *     ci_ergebnis, ci_abbrechen, ci_kapazitaet, ci_frage.
+ *   - the order chain (poll of ci-auftrag): kept until the caller switches
+ *     over to the MCP tools.
  *
- * Nothing here depends on a chat turn or a session.
+ * Results are posted by this service under its own (send-only) name:
+ *   CI <kennung>: rc=<n> / abgebrochen / gescheitert: <grund>
  */
 public class RunnerService extends Service {
     public static final String ACTION_START = "org.cirunner.app.START";
@@ -41,10 +44,12 @@ public class RunnerService extends Service {
     public static volatile boolean laeuft = false;
     public static volatile String status = "gestoppt";
     public static volatile String meldung = "";
+    public static volatile RunnerService instanz = null;
 
     private volatile boolean stopAsked = false;
     private Thread pollThread;
     private Thread workerThread;
+    private McpServer mcp;
 
     private final Object wartelock = new Object();
     private final ArrayDeque<Auftrag> warteschlange = new ArrayDeque<>();
@@ -59,6 +64,7 @@ public class RunnerService extends Service {
     public void onCreate() {
         super.onCreate();
         kanalAnlegen();
+        instanz = this;
     }
 
     @Override
@@ -71,17 +77,23 @@ public class RunnerService extends Service {
         }
         startForeground(notifId(), notifikation("ci-runner laeuft"));
         if (!laeuft) startLoops();
+        if (mcp == null) {
+            mcp = new McpServer(this, getFilesDir());
+            mcp.start();
+        }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         stopAsked = true;
+        if (mcp != null) { mcp.stop(); mcp = null; }
         Process p = laufenderProzess;
         if (p != null) p.destroyForcibly();
         synchronized (wartelock) { wartelock.notifyAll(); }
         laeuft = false;
         status = "gestoppt";
+        instanz = null;
         super.onDestroy();
     }
 
@@ -183,7 +195,7 @@ public class RunnerService extends Service {
             return;
         }
         try {
-            bearbeiten(gw, cfg, a, von, nr);
+            bearbeiten(gw, cfg, a, von);
         } catch (Exception e) {
             antwortAbgelehnt(gw, cfg, von, "Auftrag nicht angenommen: " + Gateway.kurz(e.getMessage()));
         }
@@ -199,69 +211,277 @@ public class RunnerService extends Service {
         }
     }
 
-    private void bearbeiten(Gateway gw, RunnerConfig cfg, Auftrag a, String von, long nr) throws IOException {
+    /** Order from the poll path (kept until the caller switches to MCP). */
+    private void bearbeiten(Gateway gw, RunnerConfig cfg, Auftrag a, String von) throws IOException {
         if ("ci_kapazitaet".equals(a.op)) {
-            int laufend = laufendeKennung != null ? 1 : 0;
-            String text = "ci_kapazitaet kerne=" + Runtime.getRuntime().availableProcessors()
-                    + " ram_frei=" + ramFreiMb() + " laufend=" + laufend + " grenze=" + cfg.maxJobs;
-            gw.senden(cfg.instanz, von, "ci_kapazitaet", text);
+            gw.senden(cfg.instanz, von, "ci_kapazitaet", kapazitaetText(cfg));
             return;
         }
-        File jobs = new File(getFilesDir(), "jobs");
-        if (!jobs.isDirectory() && !jobs.mkdirs()) throw new IOException("jobs-Verzeichnis nicht anlegbar");
-        File jobdir = new File(jobs, a.kennung);
-
         if ("ci_starten".equals(a.op)) {
-            if (jobdir.exists()) {
-                antwortAbgelehnt(gw, cfg, von, "kennung " + a.kennung + " ist belegt");
-                return;
+            try {
+                annehmen(a, von);
+            } catch (IllegalArgumentException e) {
+                antwortAbgelehnt(gw, cfg, von, e.getMessage());
             }
-            if (!jobdir.mkdirs()) throw new IOException("Job-Verzeichnis nicht anlegbar");
-            schreibe(new File(jobdir, "auftrag.txt"), a.op + " " + zeileVon(a) + "\n");
-            Map<String, String> st = new HashMap<>();
-            st.put("kennung", a.kennung);
-            st.put("von", von);
-            st.put("zustand", "genommen");
-            st.put("schritt", "empfangen");
-            st.put("start", String.valueOf(System.currentTimeMillis()));
-            st.put("letzte_zeile", "");
-            stateSchreiben(jobdir, st);
-            synchronized (wartelock) {
-                warteschlange.add(a);
-                wartelock.notifyAll();
-            }
-            melden("Auftrag " + a.kennung + " genommen");
             return;
         }
         if ("ci_stand".equals(a.op)) {
-            Map<String, String> st = stateLesen(jobdir);
-            String zustand = st.containsKey("zustand") ? st.get("zustand") : "unbekannt";
-            String schritt = st.containsKey("schritt") ? st.get("schritt") : "-";
-            long start = parseLong(st.get("start"), 0);
-            long ende = parseLong(st.get("ende"), 0);
-            long dauer = start > 0 ? ((ende > 0 ? ende : System.currentTimeMillis()) - start) / 1000 : 0;
-            String letzte = st.containsKey("letzte_zeile") ? st.get("letzte_zeile") : "";
-            String text = "ci_stand kennung=" + a.kennung + " zustand=" + zustand + " schritt=" + schritt
-                    + " sekunden=" + dauer + " letzte_zeile=" + Gateway.kurz(letzte);
-            gw.senden(cfg.instanz, von, "CI " + a.kennung + ": stand", text);
+            File jobdir = new File(new File(getFilesDir(), "jobs"), a.kennung);
+            gw.senden(cfg.instanz, von, "CI " + a.kennung + ": stand", standText(a.kennung));
             return;
         }
         if ("ci_abbrechen".equals(a.op)) {
-            String zustand = stateLesen(jobdir).get("zustand");
-            if (a.kennung.equals(laufendeKennung)) {
-                abbrechen = true;
-                Process p = laufenderProzess;
-                if (p != null) p.destroyForcibly();
-                zustand = "abgebrochen";
-            } else if (zustand == null) {
-                zustand = "unbekannt";
-            }
-            gw.senden(cfg.instanz, von, "CI " + a.kennung + ": abgebrochen",
-                    "ci_abbrechen kennung=" + a.kennung + " zustand="
-                            + ("abgebrochen".equals(zustand) ? "abgebrochen" : zustand));
+            gw.senden(cfg.instanz, von, "CI " + a.kennung + ": abgebrochen", abbrechenText(a.kennung));
             return;
         }
         throw new IllegalArgumentException("unbekannter Befehl " + a.op);
+    }
+
+    // ------------------------------------------------------------ MCP handlers
+
+    /** ci_starten: validate, record the job on disk, queue it. Throws IllegalArgumentException with the reason. */
+    public JSONObject ciStarten(JSONObject args, String von) throws Exception {
+        String sha = args.optString("sha", "").trim().toLowerCase();
+        if (!sha.matches("[0-9a-f]{40}")) throw new IllegalArgumentException("sha ist kein 40-stelliger Hex-Wert");
+        if (!args.has("nr")) throw new IllegalArgumentException("Feld fehlt: nr");
+        long nr = args.optLong("nr", -1);
+        if (nr <= 0) throw new IllegalArgumentException("nr muss positiv sein");
+        Auftrag a = new Auftrag();
+        a.op = "ci_starten";
+        a.sha = sha;
+        a.nr = nr;
+        String k = args.optString("kennung", "").trim();
+        a.kennung = k.isEmpty() ? sha.substring(0, 7) : k;
+        if (!a.kennung.matches("[A-Za-z0-9._-]{1,64}")) throw new IllegalArgumentException("kennung unbrauchbar");
+        a.voll = args.optBoolean("voll", false);
+        String seit = args.optString("seit", "").trim().toLowerCase();
+        if (!seit.isEmpty() && !seit.matches("[0-9a-f]{40}")) throw new IllegalArgumentException("seit ist kein 40-stelliger Hex-Wert");
+        a.seit = seit;
+        a.datei = args.optString("datei", "").trim();
+        a.groesse = args.optLong("groesse", -1);
+        a.sha256 = args.optString("sha256", "").trim().toLowerCase();
+        String arbeits = args.optString("arbeits_token_age", "").trim();
+
+        File jobs = new File(getFilesDir(), "jobs");
+        if (!jobs.isDirectory() && !jobs.mkdirs()) throw new IOException("jobs-Verzeichnis nicht anlegbar");
+        File jobdir = new File(jobs, a.kennung);
+        if (jobdir.exists()) throw new IllegalArgumentException("kennung " + a.kennung + " ist belegt");
+        for (Auftrag q : warteschlange) {
+            if (von.equals(vonVon(q.kennung))) {
+                throw new IllegalArgumentException("fuer " + von + " laeuft schon ein Auftrag (" + q.kennung + ")");
+            }
+        }
+        if (laufendeKennung != null && von.equals(vonVon(laufendeKennung))) {
+            throw new IllegalArgumentException("fuer " + von + " laeuft schon ein Auftrag (" + laufendeKennung + ")");
+        }
+        if (!jobdir.mkdirs()) throw new IOException("Job-Verzeichnis nicht anlegbar");
+        schreibe(new File(jobdir, "auftrag.txt"), "ci_starten " + zeileVon(a) + "\n");
+        if (!arbeits.isEmpty()) {
+            schreibe(new File(jobdir, "arbeits.age"), arbeits + "\n");
+        }
+        Map<String, String> st = new HashMap<>();
+        st.put("kennung", a.kennung);
+        st.put("von", von);
+        st.put("zustand", "genommen");
+        st.put("schritt", "eingereiht");
+        st.put("start", String.valueOf(System.currentTimeMillis()));
+        st.put("letzte_zeile", "");
+        if (!a.seit.isEmpty()) st.put("seit", a.seit);
+        stateSchreiben(jobdir, st);
+        synchronized (wartelock) {
+            warteschlange.add(a);
+            wartelock.notifyAll();
+        }
+        int platz = warteschlange.size();
+        JSONObject r = new JSONObject();
+        r.put("kennung", a.kennung);
+        r.put("zustand", platz > 1 || laufendeKennung != null ? "wartet" : "genommen");
+        r.put("platz", platz);
+        melden("Auftrag " + a.kennung + " genommen von " + von);
+        return r;
+    }
+
+    public JSONObject ciStand(JSONObject args, String von) throws Exception {
+        String k = args.optString("kennung", "").trim();
+        if (k.isEmpty()) throw new IllegalArgumentException("Feld fehlt: kennung");
+        JSONObject r = new JSONObject();
+        r.put("kennung", k);
+        File jobdir = jobDir(k);
+        Map<String, String> st = stateLesen(jobdir);
+        if (st.isEmpty()) { r.put("zustand", "unbekannt"); return r; }
+        if (!von.equals(st.get("von"))) { r.put("zustand", "unbekannt"); return r; }
+        r.put("zustand", st.getOrDefault("zustand", "unbekannt"));
+        r.put("schritt", st.getOrDefault("schritt", "-"));
+        long start = parseLong(st.get("start"), 0);
+        long ende = parseLong(st.get("ende"), 0);
+        long dauer = start > 0 ? ((ende > 0 ? ende : System.currentTimeMillis()) - start) / 1000 : 0;
+        r.put("sekunden", dauer);
+        r.put("letzte_zeile", st.getOrDefault("letzte_zeile", ""));
+        r.put("platz", platzVon(k));
+        return r;
+    }
+
+    public JSONObject ciErgebnis(JSONObject args, String von) throws Exception {
+        String k = args.optString("kennung", "").trim();
+        if (k.isEmpty()) throw new IllegalArgumentException("Feld fehlt: kennung");
+        JSONObject r = new JSONObject();
+        r.put("kennung", k);
+        File jobdir = jobDir(k);
+        Map<String, String> st = stateLesen(jobdir);
+        if (st.isEmpty() || !von.equals(st.get("von"))) { r.put("zustand", "unbekannt"); return r; }
+        r.put("zustand", st.getOrDefault("zustand", "unbekannt"));
+        if (st.containsKey("rc")) r.put("rc", parseLong(st.get("rc"), -1)); else r.put("rc", JSONObject.NULL);
+        long start = parseLong(st.get("start"), 0);
+        long ende = parseLong(st.get("ende"), 0);
+        if (start > 0 && ende > 0) r.put("dauer", (ende - start) / 1000); else r.put("dauer", JSONObject.NULL);
+        File beleg = new File(jobdir, "beleg.json");
+        if (beleg.isFile() && beleg.length() > 0) {
+            try {
+                r.put("beleg", new JSONObject(new String(RunnerConfig.liesAlles(beleg), StandardCharsets.UTF_8)));
+            } catch (Exception e) {
+                r.put("beleg", JSONObject.NULL);
+            }
+        } else {
+            r.put("beleg", JSONObject.NULL);
+        }
+        r.put("protokoll_ende", letzteZeilen(new File(jobdir, "log.txt"), 5));
+        return r;
+    }
+
+    public JSONObject ciAbbrechen(JSONObject args, String von) throws Exception {
+        String k = args.optString("kennung", "").trim();
+        if (k.isEmpty()) throw new IllegalArgumentException("Feld fehlt: kennung");
+        JSONObject r = new JSONObject();
+        r.put("kennung", k);
+        Map<String, String> st = stateLesen(jobDir(k));
+        if (st.isEmpty() || !von.equals(st.get("von"))) { r.put("zustand", "unbekannt"); return r; }
+        String zustand = st.get("zustand");
+        if (k.equals(laufendeKennung)) {
+            abbrechen = true;
+            Process p = laufenderProzess;
+            if (p != null) p.destroyForcibly();
+            zustand = "abgebrochen";
+        }
+        r.put("zustand", zustand == null ? "unbekannt" : zustand);
+        return r;
+    }
+
+    public JSONObject ciKapazitaet(JSONObject args) throws Exception {
+        RunnerConfig cfg = RunnerConfig.laden(getFilesDir());
+        int laufend = laufendeKennung != null ? 1 : 0;
+        int frei = ramFreiMb();
+        JSONObject r = new JSONObject();
+        r.put("kerne", Runtime.getRuntime().availableProcessors());
+        r.put("ram_frei", frei);
+        r.put("laufend", laufend);
+        r.put("grenze", cfg.maxParallel);
+        r.put("warteschlange", warteschlange.size());
+        boolean moeglich = laufend < cfg.maxParallel && frei >= cfg.minRamMb;
+        r.put("parallel_moeglich", moeglich);
+        r.put("grund", moeglich ? "frei" : (laufend >= cfg.maxParallel ? "Slots belegt" : "zu wenig freier RAM (" + frei + " MiB < " + cfg.minRamMb + "; das ist die gemessene Untergrenze fuer einen weiteren Lauf, nicht der Lauf selbst)"));
+        return r;
+    }
+
+    public JSONObject ciFrage(JSONObject args, String von) throws Exception {
+        String frage = args.optString("frage", "").trim();
+        if (frage.isEmpty()) throw new IllegalArgumentException("Feld fehlt: frage");
+        String k = args.optString("kennung", "").trim();
+        StringBuilder sb = new StringBuilder();
+        if (!k.isEmpty()) {
+            Map<String, String> st = stateLesen(jobDir(k));
+            if (st.isEmpty() || !von.equals(st.get("von"))) {
+                sb.append("Kein Auftrag ").append(k).append(" von ").append(von).append(" bekannt.");
+            } else {
+                sb.append("kennung=").append(k)
+                  .append(" zustand=").append(st.get("zustand"))
+                  .append(" schritt=").append(st.get("schritt"));
+                if (st.containsKey("rc")) sb.append(" rc=").append(st.get("rc"));
+                if (st.containsKey("grund")) sb.append(" grund=").append(st.get("grund"));
+                sb.append('\n');
+                String log = letzteZeilen(new File(jobDir(k), "log.txt"), 5);
+                if (!log.isEmpty()) sb.append("protokoll_ende:\n").append(log);
+            }
+        } else {
+            sb.append("laufend=").append(laufendeKennung == null ? "-" : laufendeKennung)
+              .append(" warteschlange=").append(warteschlange.size())
+              .append(" hinweis=").append("Fragen ohne kennung werden aus dem Zustand beantwortet; mit kennung aus dem Protokoll des Laufs. Kein LLM.");
+        }
+        JSONObject r = new JSONObject();
+        r.put("antwort", sb.toString());
+        return r;
+    }
+
+    private String vonVon(String kennung) {
+        return stateLesen(jobDir(kennung)).get("von");
+    }
+
+    private int platzVon(String kennung) {
+        int i = 1;
+        for (Auftrag q : warteschlange) {
+            if (kennung.equals(q.kennung)) return i + (laufendeKennung != null ? 1 : 0);
+            i++;
+        }
+        return 0;
+    }
+
+    private File jobDir(String kennung) {
+        return new File(new File(getFilesDir(), "jobs"), kennung);
+    }
+
+    // ------------------------------------------------------------ intake (both ways)
+
+    /** Record a job on disk and queue it (called by MCP ciStarten and the poll path). */
+    private void annehmen(Auftrag a, String von) throws IOException {
+        File jobs = new File(getFilesDir(), "jobs");
+        if (!jobs.isDirectory() && !jobs.mkdirs()) throw new IOException("jobs-Verzeichnis nicht anlegbar");
+        File jobdir = new File(jobs, a.kennung);
+        if (jobdir.exists()) throw new IllegalArgumentException("kennung " + a.kennung + " ist belegt");
+        if (!jobdir.mkdirs()) throw new IOException("Job-Verzeichnis nicht anlegbar");
+        schreibe(new File(jobdir, "auftrag.txt"), a.op + " " + zeileVon(a) + "\n");
+        Map<String, String> st = new HashMap<>();
+        st.put("kennung", a.kennung);
+        st.put("von", von);
+        st.put("zustand", "genommen");
+        st.put("schritt", "eingereiht");
+        st.put("start", String.valueOf(System.currentTimeMillis()));
+        st.put("letzte_zeile", "");
+        stateSchreiben(jobdir, st);
+        synchronized (wartelock) {
+            warteschlange.add(a);
+            wartelock.notifyAll();
+        }
+        melden("Auftrag " + a.kennung + " genommen");
+    }
+
+    private String standText(String kennung) {
+        Map<String, String> st = stateLesen(jobDir(kennung));
+        String zustand = st.containsKey("zustand") ? st.get("zustand") : "unbekannt";
+        String schritt = st.containsKey("schritt") ? st.get("schritt") : "-";
+        long start = parseLong(st.get("start"), 0);
+        long ende = parseLong(st.get("ende"), 0);
+        long dauer = start > 0 ? ((ende > 0 ? ende : System.currentTimeMillis()) - start) / 1000 : 0;
+        String letzte = st.containsKey("letzte_zeile") ? st.get("letzte_zeile") : "";
+        return "ci_stand kennung=" + kennung + " zustand=" + zustand + " schritt=" + schritt
+                + " sekunden=" + dauer + " letzte_zeile=" + Gateway.kurz(letzte);
+    }
+
+    private String abbrechenText(String kennung) {
+        Map<String, String> st = stateLesen(jobDir(kennung));
+        String zustand = st.get("zustand");
+        if (kennung.equals(laufendeKennung)) {
+            abbrechen = true;
+            Process p = laufenderProzess;
+            if (p != null) p.destroyForcibly();
+            zustand = "abgebrochen";
+        }
+        return "ci_abbrechen kennung=" + kennung + " zustand=" + (zustand == null ? "unbekannt" : zustand);
+    }
+
+    private String kapazitaetText(RunnerConfig cfg) {
+        int laufend = laufendeKennung != null ? 1 : 0;
+        return "ci_kapazitaet kerne=" + Runtime.getRuntime().availableProcessors()
+                + " ram_frei=" + ramFreiMb() + " laufend=" + laufend + " grenze=" + cfg.maxParallel
+                + " warteschlange=" + warteschlange.size();
     }
 
     private static String zeileVon(Auftrag a) {
@@ -269,6 +489,7 @@ public class RunnerService extends Service {
                 + " datei=" + a.datei + " nr=" + a.nr + " groesse=" + a.groesse
                 + " sha256=" + a.sha256);
         if (a.voll) sb.append(" voll=ja");
+        if (a.seit != null && !a.seit.isEmpty()) sb.append(" seit=" + a.seit);
         return sb.toString();
     }
 
@@ -300,7 +521,7 @@ public class RunnerService extends Service {
     private void jobAusfuehren(Auftrag a) throws IOException {
         RunnerConfig cfg = RunnerConfig.laden(getFilesDir());
         Gateway gw = new Gateway(cfg.urls, cfg.token);
-        File jobdir = new File(new File(getFilesDir(), "jobs"), a.kennung);
+        File jobdir = jobDir(a.kennung);
         Map<String, String> st = stateLesen(jobdir);
         String von = st.get("von");
         laufendeKennung = a.kennung;
@@ -313,11 +534,16 @@ public class RunnerService extends Service {
         try {
             JSONObject m = gw.metaNr(a.nr);
             if (m == null) throw new IOException("Bundle nr=" + a.nr + " nicht gefunden");
-            if (!a.datei.equals(m.optString("name", ""))) {
+            if (a.datei != null && !a.datei.isEmpty() && !a.datei.equals(m.optString("name", ""))) {
                 throw new IOException("Bundle-Name weicht ab (soll " + a.datei + ", ist " + m.optString("name") + ")");
             }
+            String mName = m.optString("name", "");
+            long mGroesse = m.optLong("groesse", -1);
+            String mSha = m.optString("sha256", "");
+            if (a.groesse > 0 && a.groesse != mGroesse) throw new IOException("groesse passt nicht zu den meta");
+            if (a.sha256 != null && !a.sha256.isEmpty() && !a.sha256.equalsIgnoreCase(mSha)) throw new IOException("sha256 passt nicht zu den meta");
             File bundle = new File(jobdir, "bundle.bin");
-            gw.holen(a.nr, bundle, a.groesse, a.sha256);
+            gw.holen(a.nr, bundle, mGroesse, mSha);
 
             if (cfg.executor.isEmpty() || !new File(cfg.executor).isFile()) {
                 jobScheitern(a, "kein Executor konfiguriert");
@@ -345,6 +571,10 @@ public class RunnerService extends Service {
             env.put("CI_SHA", a.sha);
             env.put("CI_VOLL", a.voll ? "1" : "0");
             env.put("CI_BUNDLE", bundle.getAbsolutePath());
+            env.put("CI_AUFTRAGGEBER", von == null ? "" : von);
+            if (a.seit != null && !a.seit.isEmpty()) env.put("BELEG_SEIT", a.seit);
+            File arbeits = new File(jobdir, "arbeits.age");
+            if (arbeits.isFile()) env.put("CI_ARBEITS_AGE", arbeits.getAbsolutePath());
 
             Process p = pb.start();
             laufenderProzess = p;
@@ -404,7 +634,7 @@ public class RunnerService extends Service {
         try {
             RunnerConfig cfg = RunnerConfig.laden(getFilesDir());
             Gateway gw = new Gateway(cfg.urls, cfg.token);
-            File jobdir = new File(new File(getFilesDir(), "jobs"), a.kennung);
+            File jobdir = jobDir(a.kennung);
             Map<String, String> st = stateLesen(jobdir);
             String von = st.get("von");
             st.put("zustand", "gescheitert");
@@ -420,18 +650,24 @@ public class RunnerService extends Service {
     }
 
     private static String letzteZeile(File log) {
+        String s = letzteZeilen(log, 1);
+        return s.length() > 200 ? s.substring(0, 200) : s;
+    }
+
+    private static String letzteZeilen(File log, int n) {
         try {
             byte[] b = RunnerConfig.liesAlles(log);
             String s = new String(b, StandardCharsets.UTF_8);
             String[] zeilen = s.split("\n");
-            for (int i = zeilen.length - 1; i >= 0; i--) {
+            List<String> raus = new ArrayList<>();
+            for (int i = zeilen.length - 1; i >= 0 && raus.size() < n; i--) {
                 String z = zeilen[i].trim();
-                if (!z.isEmpty()) return z.length() > 200 ? z.substring(0, 200) : z;
+                if (!z.isEmpty()) raus.add(0, z);
             }
+            return String.join("\n", raus);
         } catch (IOException e) {
-            // no log yet
+            return "";
         }
-        return "";
     }
 
     // ------------------------------------------------------------ files
@@ -498,7 +734,7 @@ public class RunnerService extends Service {
         }
     }
 
-    private static long parseLong(String s, long vor) {
+    public static long parseLong(String s, long vor) {
         if (s == null) return vor;
         try { return Long.parseLong(s.trim()); } catch (NumberFormatException e) { return vor; }
     }

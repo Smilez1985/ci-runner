@@ -32,6 +32,8 @@ public final class RunnerConfig {
     public String token = "";
     public int fristMinuten = 120;
     public int maxJobs = 1;
+    public int maxParallel = 1;
+    public int minRamMb = 1024;
 
     public static RunnerConfig laden(File dir) throws IOException {
         RunnerConfig c = new RunnerConfig();
@@ -65,6 +67,16 @@ public final class RunnerConfig {
             c.maxJobs = Integer.parseInt(p.getProperty("max_jobs", "1").trim());
         } catch (NumberFormatException e) {
             c.maxJobs = 1;
+        }
+        try {
+            c.maxParallel = Integer.parseInt(p.getProperty("max_parallel", "1").trim());
+        } catch (NumberFormatException e) {
+            c.maxParallel = 1;
+        }
+        try {
+            c.minRamMb = Integer.parseInt(p.getProperty("min_ram_mb", "1024").trim());
+        } catch (NumberFormatException e) {
+            c.minRamMb = 1024;
         }
         File tf = new File(dir, "token");
         if (tf.isFile()) {
