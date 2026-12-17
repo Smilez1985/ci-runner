@@ -359,7 +359,10 @@ public class RunnerService extends Service {
         if (k.equals(laufendeKennung)) {
             abbrechen = true;
             Process p = laufenderProzess;
-            if (p != null) p.destroyForcibly();
+            if (p != null) {
+                prozessbaumBeenden(p);
+                p.destroyForcibly();
+            }
             zustand = "abgebrochen";
         }
         r.put("zustand", zustand == null ? "unbekannt" : zustand);
@@ -471,7 +474,10 @@ public class RunnerService extends Service {
         if (kennung.equals(laufendeKennung)) {
             abbrechen = true;
             Process p = laufenderProzess;
-            if (p != null) p.destroyForcibly();
+            if (p != null) {
+                prozessbaumBeenden(p);
+                p.destroyForcibly();
+            }
             zustand = "abgebrochen";
         }
         return "ci_abbrechen kennung=" + kennung + " zustand=" + (zustand == null ? "unbekannt" : zustand);
@@ -651,6 +657,53 @@ public class RunnerService extends Service {
             melden("gescheitert " + a.kennung + ": " + grund);
         } catch (Exception e) {
             melden("gescheitert " + a.kennung + " (Meldung nicht sendbar)");
+        }
+    }
+
+    /** Kill the whole process tree under the job process: proot and the guest
+     *  children outlive the shell when only the shell is killed. */
+    private static void prozessbaumBeenden(Process p) {
+        int wurzel;
+        try {
+            wurzel = (int) Process.class.getMethod("pid").invoke(p);
+        } catch (Exception e) {
+            return;
+        }
+        java.util.List<Integer> pidListe = new java.util.ArrayList<>();
+        File[] procs = new File("/proc").listFiles();
+        if (procs != null) {
+            for (File d : procs) {
+                if (!d.getName().matches("[0-9]+")) continue;
+                int pid = Integer.parseInt(d.getName());
+                int ppid = ppidVon(pid);
+                if (ppid == wurzel || pid == wurzel) pidListe.add(pid);
+            }
+            // descendants of descendants (proot's grandchildren)
+            for (int r = 0; r < 4; r++) {
+                boolean mehr = false;
+                for (File d : procs) {
+                    if (!d.getName().matches("[0-9]+")) continue;
+                    int pid = Integer.parseInt(d.getName());
+                    if (pidListe.contains(pid)) continue;
+                    if (pidListe.contains(ppidVon(pid))) { pidListe.add(pid); mehr = true; }
+                }
+                if (!mehr) break;
+            }
+        }
+        for (int pid : pidListe) {
+            try { int r = android.os.Process.sendSignal(pid, 9); } catch (Exception ignored) { }
+        }
+    }
+
+    private static int ppidVon(int pid) {
+        try {
+            String s = new String(RunnerConfig.liesAlles(new File("/proc/" + pid + "/stat")), StandardCharsets.UTF_8);
+            int i = s.lastIndexOf(')');
+            if (i < 0) return -1;
+            String[] rest = s.substring(i + 2).split(" ");
+            return Integer.parseInt(rest[1]);
+        } catch (Exception e) {
+            return -1;
         }
     }
 
