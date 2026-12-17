@@ -41,17 +41,27 @@ A number carries its source.
       the background.
       Blocker: none (the build path is measured — see the changelog).
 
-- [ ] **The five tools exist with exactly these names and shapes.**
-      Goal: `ci_starten {bundle, sha}`, `ci_stand {id}`, `ci_ergebnis {id}`,
-      `ci_abbrechen {id}`, `ci_kapazitaet` — MCP over HTTP with a bearer token,
-      the participant name taken from the token.
+- [ ] **The five operations exist with exactly these names and shapes, as post.**
+      Goal: `ci_starten`, `ci_stand`, `ci_ergebnis`, `ci_abbrechen`,
+      `ci_kapazitaet` — each a message from a participant on the positive list,
+      answered by post; the exact text form agreed with the first caller.
       Blocker: none. The names are the caller's language because the first
       caller is written in it.
 
 - [ ] **The runner is a participant with its own identity.**
       Goal: own name and token at the gateway (`ci-runner`, `ci-runner-1` …),
-      signed in like every other participant; results arrive from that name.
-      Blocker: a token for the runner (the gateway operator creates it).
+      signed in like every other participant with `klingel_wach`, receives the
+      gateway's knock on its own listener, and posts results under that name.
+      No `fremd` label anywhere — not in the gateway, not in `CI_ART`.
+
+- [ ] **The bundle travels through the gateway's file path, not a message.**
+      Goal: sender uploads the bundle to the gateway for the runner
+      (`/gross`, same participant token, up to 64 MiB, tunnel only, TTL); the
+      runner fetches it by name/number with its own token, verifies size and
+      sha256, and deletes its copy after the job. A missing, oversized or
+      mismatching bundle is refused before unpacking.
+      Blocker: gateway with the file path (measured: `briefkasten` 0.3.6,
+      gateway 0.2.0-beta.4).
 
 - [ ] **The toolchain is an inventory of versions, chosen per test, and the job
       has no network.**
@@ -108,7 +118,7 @@ A number carries its source.
 
 ### Phase 2 — the caller side
 
-- [ ] A third mode in the caller's delivery script for the runner participant: upload the bundle,
-      remember the id, collect the result, send it on as a post.
+- [ ] A mode in the caller's delivery script for the runner participant: upload the bundle
+      through the gateway's file path, send the `ci_starten` post, collect the result post.
 - [ ] Trial run with one small commit (a single skill, a few tests); the two
       results must agree.

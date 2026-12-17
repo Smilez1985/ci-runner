@@ -23,16 +23,56 @@ started it adds nothing.
 
 ## 2. Interface
 
-MCP over HTTP with a bearer token — the same shape the callers already speak.
-The name is derived from the token, never read from the payload.
+**The runner is a normal participant at the message gateway.** Not a service
+with its own protocol, and not a special role: it has a participant name (on
+the first device `ci-runner`, more runners `ci-runner-1`, `ci-runner-2` …) and
+its own token, the name is derived from the token at the gateway and never
+taken from a payload. It signs in with `klingel_wach` like every other
+participant and receives its post as a knock on its own listener. There is no
+`fremd` label: the identity of a runner is its participant name.
 
-| Tool | Input | Output |
+The five operations keep their names because the first caller is written in
+that language:
+
+| Operation | Input | Answer |
 |---|---|---|
-| `ci_starten` | `bundle` (base64 of `git bundle --all`), `sha`, optional `voll` (default `false`) | `id`, `zustand` |
+| `ci_starten` | bundle file reference, `sha`, optional `voll` (default `false`) | `id`, `zustand` |
 | `ci_stand` | `id` | `zustand`, `schritt`, `sekunden`, `letzte_zeile` |
 | `ci_ergebnis` | `id` | `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
 | `ci_abbrechen` | `id` | `zustand` |
 | `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze` |
+
+All five travel as post, not as tool calls: a request is a message from a
+participant on the runner's positive list, and the runner answers by message
+under its own name (completion states are fixed in §4a). The exact text form
+of a request is to be agreed with the first caller; what it must carry is
+fixed: the operation, and for `ci_starten` the commit and the bundle file.
+
+**A knock is acknowledged only when the job is on disk.** The gateway retries
+a message that was not acknowledged; an acknowledgement before the job is
+recorded would turn a crash into a lost job — the same rule the doorbell
+follows, with the job record in place of the turn.
+
+### The bundle does not travel inside a message
+
+A message is limited to 6000 characters and the attachment path to 45 KB
+base64, while measured job bundles run 8–17 MB. The bundle therefore goes
+through the gateway's **file path** (`/gross`, same gateway, same participant
+token, HTTP body, up to 64 MiB):
+
+- the sender uploads the bundle to the gateway for the runner as recipient
+  (`gross.sh senden <bundle> ci-runner`);
+- the gateway keeps the bytes as they are, never unpacks;
+- the runner fetches the file by name or number with its own token
+  (`gross.sh holen <name>`), verifies size and sha256 and unpacks it itself;
+- the file path is reachable only for sender and recipient (403 for anyone
+  else, 401 without a token), only over the tunnel (Tailscale/WireGuard; LAN
+  sources get 403), and the gateway removes old files after a TTL (default
+  7 days).
+
+The file reference (name, number, size, sha256) travels in the `ci_starten`
+request. A bundle that is missing, larger than the limit, or whose sha256 does
+not match is refused before anything is unpacked.
 
 Execution is fixed and has no parameters beyond the commit: unpack the bundle,
 check out `sha`, run `sh ci/beleg_abschluss.sh <sha>` **unchanged**. Whether to
@@ -70,7 +110,7 @@ and the repository's proof script records them:
 
 | Variable | Value |
 |---|---|
-| `CI_ART` | `ci-runner` — the identity the proof was produced under |
+| `CI_ART` | `ci-runner` — the kind of execution the proof was produced under. There is no `fremd`: the identity of who ran it is the participant name |
 | `CI_INSTANZ` | the runner's participant name at the gateway (`ci-runner`; with several runners `ci-runner-1`, `-2`) |
 | `CI_RECHNER` | the host the runner runs on, from its own configuration |
 | `CI_OS_FASSUNG` | the system release, measured — from the Android build properties (`ro.build.version.release` / SDK), **not** from `uname -r`: a kernel branch name such as `android15-8` is not the system version |
@@ -88,16 +128,18 @@ werkzeuge}`; `kerne` is an integer, `root`/`shizuku` accept `ja`/`nein` or
 `true`/`false`, `werkzeuge` is a JSON object. A missing value becomes `null`,
 never a default.
 
-**Wire.** MCP over HTTP (streamable HTTP), JSON-RPC 2.0: `initialize`, then
-`tools/call` — the same shape the message gateway speaks. Endpoint is the root
-of the listener, `Authorization: Bearer <token>`; the participant name is
-derived from the token. The runner's address and token live in the caller's
-configuration (a server entry like the gateway's), not in code.
+**Wire.** The message gateway is the only wire. The runner registers its own
+address with the gateway (`klingel_wach`), accepts the gateway's knock, and
+answers by post with its own token. No second protocol, no separate port: the
+gateway's authentication, its name-from-token rule and its delivery retries
+apply to the runner exactly as to every other participant.
 
 The runner is a **normal participant** at the message gateway, not an anonymous
 service: it has its own name and token, signs in like every other participant
 (`klingel_wach`), and its results arrive from that name. That makes the origin
 of a proof a fact the gateway enforces rather than a sentence in a document.
+There is no `fremd` identity anywhere — not in the gateway, not in the proof,
+not in `CI_ART`.
 
 `CI_ROOT` and `CI_SHIZUKU` are measured per job, not announced by the runner:
 a device test that ran without the privilege it assumed must not look like one
@@ -150,10 +192,10 @@ that submitted the job:
 
 | Terminal state | Subject | Text |
 |---|---|---|
-| finished | `CI <kennung>: rc=<n>` | result summary; the proof is collected via `ci_ergebnis` |
+| finished | `CI <kennung>: rc=<n>` | result summary; the proof JSON travels with it (it is small) or is fetched through the file path |
 | cancelled (by request or timeout) | `CI <kennung>: abgebrochen` | which of the two, and how long it ran |
 | failed to run | `CI <kennung>: gescheitert` | **the reason**: which check, which value |
-| refused at submit | `CI abgelehnt: <grund>` | no id exists yet — this is the only proof the call was received |
+| refused at submit | `CI abgelehnt: <grund>` | no id exists yet — this is the only proof the message was received |
 
 - `<kennung>` is the job id. The refused case has none, so the subject carries
   the reason and nothing else: without it the caller sees a failing call and
@@ -174,7 +216,7 @@ night, and nobody learned it from the runner.
 | Limit | Value | Why |
 |---|---|---|
 | Wall clock per job | 120 minutes by default, configurable, cancellable | a hung job must not hold the device overnight |
-| Bundle size | 64 MB **unpacked** | measured job bundles run 8–17 MB; base64 makes the request about a third larger, so the limit is on the bundle, not on the string |
+| Bundle size | 64 MiB per file | the gateway's file path caps a file at 64 MiB; measured job bundles run 8–17 MB. A bigger bundle is refused with 413 by the gateway and named as the reason by the runner |
 | Concurrent jobs | 1 by default; 2 allowed | 4 cores: measured, one comfortable, two tight |
 | Disk | job directory under a bounded quota; old jobs cleaned on start | a leak of 100 MB job trees fills a phone over weeks |
 
@@ -182,10 +224,15 @@ A job over its limit is stopped with a named reason; it is not silently killed.
 
 ## 6. Security
 
-- **Positive list.** Only named participants may submit, the name comes from
-  the presented token, and the list lives in configuration — not in code — so
-  another participant can be added without shipping a new build. An empty list
-  means the service does not start.
+- **Positive list.** Only named participants may submit a job; the name comes
+  from the token the gateway verified, never from the message text. The list
+  lives in configuration — not in code — so another participant can be added
+  without shipping a new build. An empty list means the runner accepts no job.
+- **Bundles come through the gateway's file path.** The gateway accepts the
+  upload only from the token owner, lets only sender and recipient fetch the
+  file, requires the tunnel (LAN sources get 403), and removes old files after
+  a TTL (default 7 days). The runner downloads with its own token, checks size
+  and sha256, and deletes its copy after the job.
 - **A throwaway directory, never a shared one.** The bundle is unpacked into a
   fresh directory per job; nothing from a job is written where a caller could
   read it later, and nothing from the device is mounted read-write into it.
@@ -216,7 +263,10 @@ A job over its limit is stopped with a named reason; it is not silently killed.
 - **Checkpointed resume** — whether a job survives an app kill, or is simply
   reported as interrupted. Start with "reported"; resume only if the measured
   loss justifies the complexity.
-- **Posting results to the caller** — polling (`ci_ergebnis`) is the required
-  path; pushing a notification through the message gateway is optional and
-  comes later.
-- **Authentication details** — token format, rotation, where tokens live.
+- **The exact text form of a request message** — which line starts a job, where
+  the file reference and `voll` sit, whether the file notice of the gateway's
+  file path is used or suppressed (`--keine-nachricht`). Interface with the
+  first caller; decided together, then written down here.
+- **Token lifetime** — format and rotation are the gateway operator's
+  (`ci-runner` has a participant token like any other participant). Where the
+  token lives on the runner device is configuration.

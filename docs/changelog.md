@@ -5,6 +5,21 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **No `fremd`: the runner is an ordinary gateway participant (user decision,
+  17.12.).** It carries a participant name and its own token (`ci-runner`,
+  `ci-runner-1` …), signs in with `klingel_wach`, gets jobs as post from the
+  caller and sends results as post under that name. The MCP-over-HTTP listener
+  (port 8916) and the five-tool JSON-RPC interface are gone from the design;
+  the five operations remain as post. The origin of a proof is its participant
+  name — `CI_ART` stays `ci-runner` as the kind of execution, never `fremd`.
+- **The bundle takes the gateway's file path.** A message is too small (6000
+  characters) and the attachment path too narrow (45 KB base64), while bundles
+  run 8–17 MB. The bundle goes through `/gross` on the same gateway with the
+  same participant token (HTTP body, up to 64 MiB, tunnel only, sender and
+  recipient only, TTL 7 days); the runner fetches it by name/number, checks
+  size and sha256, unpacks and deletes its copy. The updated limit row and the
+  security section follow from that.
+
 - **The build path is measured and it works without an Android SDK on any
   device.** A hosted GitHub Actions runner (`ubuntu-latest`, JDK 21, Gradle
   8.9, AGP 8.7.3) built the minimal project into `app-debug.apk` — 6,877 bytes,

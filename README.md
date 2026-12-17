@@ -10,9 +10,11 @@ of them silently at 03:13; a proof that should take minutes took five hours
 because it shared a session with everything else.
 
 ci-runner is the opposite shape. It is an app on the device that **owns the
-process tree** — started by the system, not by a turn. It takes a job over a
-small HTTP interface, unpacks the repository into a throwaway directory, runs
-the repository's own proof script unchanged, and hands back the result.
+process tree** — started by the system, not by a turn. It is a normal
+participant at the message gateway: it takes a job as post, fetches the git
+bundle from the gateway's file path, unpacks the repository into a throwaway
+directory, runs the repository's own proof script unchanged, and posts the
+result under its own name.
 
 **Status: scaffold.** Design, roadmap and this README exist. There is no code
 yet and nothing here claims to work.
@@ -20,19 +22,19 @@ yet and nothing here claims to work.
 ## The shape
 
 ```
-caller ──(MCP over HTTP, token)──▶ ci-runner (app, foreground service)
-                                      │  owns a sandbox
-                                      ├─ job dir, unpacked from a git bundle
-                                      ├─ pinned toolchain, no network
-                                      └─ runs: sh ci/beleg_abschluss.sh <sha>
-                                   ◀── rc, duration, proof JSON
+s25 ──post: ci_starten──▶ gateway ──knock──▶ ci-runner (app, foreground service)
+     ──file path /gross──▶          ◀──file──  │  owns a sandbox
+                                                ├─ job dir, unpacked from a git bundle
+                                                ├─ pinned toolchain, no network
+                                                └─ runs: sh ci/beleg_abschluss.sh <sha>
+s25 ◀──post: CI <id>: rc=<n>── gateway ◀── rc, duration, proof JSON
 ```
 
-Five tools, one job at a time by default:
+One job at a time by default; five operations, all as messages:
 
-| Tool | Does |
+| Operation | Does |
 |---|---|
-| `ci_starten` | Takes a git bundle and a commit; returns a job id |
+| `ci_starten` | Names a bundle file and a commit; answers with a job id |
 | `ci_stand` | State, current step, elapsed seconds, last line |
 | `ci_ergebnis` | Exit code, duration, the proof JSON, the end of the log |
 | `ci_abbrechen` | Stops a running job |
