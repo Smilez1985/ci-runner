@@ -66,6 +66,11 @@ export PATH
 # TMPDIR im Gast ist /tmp (Bind auf jobdir/tmp); der Hostwert der App zeigt
 # auf einen Pfad, den es im Gast nicht gibt (mktemp scheitert sonst).
 export TMPDIR=/tmp TMP=/tmp TEMP=/tmp
+# No .pyc in the checkout: importing the proof's own modules (mutcache etc.)
+# would write __pycache__ into the repo and make the worktree dirty
+# (measured: tools/beleg/__pycache__/mutcache.cpython-314.pyc after
+# 'gegenproben'). The caller's sandbox has this set; the runner must too.
+export PYTHONDONTWRITEBYTECODE=1
 cd /job/work || exit 2
 
 echo "== git clone bundle"
