@@ -86,10 +86,14 @@ PY
 )"
 # woa-l Runner-Modus (s25, 15:44): Beleg neben den Klon, Einspielen nur mit
 # Arbeits-Token des Auftraggebers.
-# Nur INLINE fuer den Beleg-Aufruf gesetzt (env ...), nicht exportiert:
-# so erben Tests des Repos diese Runner-Werte nicht (Befund: ci/tests
-# test_runner_schreibt_neben_den_klon erbte BELEG_DATEI aus der Umgebung).
-RUNNER_UMG="BELEG_DATEI=/job/beleg.json BELEG_LOGS=/job"
+# Runner-Werte nur fuer den Beleg selbst. BELEG_DATEI/BELEG_LOGS werden NICHT
+# gesetzt: der Runner-Modus nimmt dann den Vorgabepfad neben dem Klon
+# (/job/work/beleg.json) -- und kein Test erbt einen gesetzten Pfad aus der
+# Umgebung (Befund: ci/tests test_runner_schreibt_neben_den_klon).
+# Die Tests laufen hier mit CI_TEST_PARALLEL=1: unter Last (3 Ordner parallel)
+# reisst der 30-s-Zeitrahmen einzelner Waeschter-Tests (gemessen 17.12.).
+export CI_TEST_PARALLEL=1
+RUNNER_UMG=""
 if [ -s /job/arbeits.age ] && [ -r /run/age.key ]; then
 	age -d -i /run/age.key /job/arbeits.age > /job/briefkasten.token 2>/dev/null || {
 		echo "age-Entschluesselung des Arbeits-Tokens gescheitert"; exit 2; }
@@ -101,7 +105,7 @@ MINIS_INSTANZ=${CI_AUFTRAGGEBER:-}
 EOF
 	chmod 600 /job/briefkasten.conf
 	mkdir -p /job/skills
-	RUNNER_UMG="$RUNNER_UMG RUNNER_EINSPIELEN=ja BRIEFKASTEN_KONFIG=/job/briefkasten.conf SKILLABGLEICH_SKILLS=/job/skills"
+	RUNNER_UMG="RUNNER_EINSPIELEN=ja BRIEFKASTEN_KONFIG=/job/briefkasten.conf SKILLABGLEICH_SKILLS=/job/skills"
 	echo "== Einspielen aktiv (Arbeits-Token entschluesselt, Konf temp)"
 fi
 echo "== Beleg: sh ci/beleg_abschluss.sh $SHA"
@@ -109,7 +113,11 @@ if [ ! -f ci/beleg_abschluss.sh ]; then
 	echo "ci/beleg_abschluss.sh fehlt im Bundle"
 	exit 2
 fi
-env $RUNNER_UMG sh ci/beleg_abschluss.sh "$SHA"
+if [ -n "$RUNNER_UMG" ]; then
+	env $RUNNER_UMG sh ci/beleg_abschluss.sh "$SHA"
+else
+	sh ci/beleg_abschluss.sh "$SHA"
+fi
 rc=$?
 echo "== beleg_abschluss rc=$rc"
 exit $rc
@@ -125,11 +133,18 @@ chmod 755 "$INNER"
 # arbeits.age is decrypted.
 AGEBIND=""
 [ -n "${CI_AGE_KEY:-}" ] && [ -r "$CI_AGE_KEY" ] && AGEBIND="-b $CI_AGE_KEY:/run/age.key"
+# Android's own filesystem for privileged commands (su / Shizuku shim in the
+# userland needs the linker and libs). Bound only when present.
+SYSBIND=""
+for d in /system /system_ext /vendor /apex /product /linkerconfig; do
+	[ -e "$d" ] && SYSBIND="$SYSBIND -b $d:$d"
+done
 "$C/bin/proot" -0 -r "$C/rootfs" \
 	-b /proc -b /dev -b /sys \
 	-b "$JOBDIR:/job" \
 	-b "$JOBDIR/shared:$S" \
 	-b "$JOBDIR/tmp:/tmp" \
+	$SYSBIND \
 	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
@@ -138,7 +153,8 @@ rc=$?
 # write it directly there (guest /job/beleg.json) or under the guest's
 # shared directory (mapped to <jobdir>/shared).
 if [ ! -s "$JOBDIR/beleg.json" ]; then
-	for f in "$JOBDIR"/shared/shared/woa-l/belege/"$SHA".json \
+	for f in "$JOBDIR"/work/beleg.json \
+	         "$JOBDIR"/shared/shared/woa-l/belege/"$SHA".json \
 	         "$JOBDIR"/shared/belege/"$SHA".json; do
 		if [ -s "$f" ]; then
 			cp "$f" "$JOBDIR/beleg.json" 2>/dev/null && break
