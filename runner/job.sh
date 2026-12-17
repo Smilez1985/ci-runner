@@ -28,6 +28,12 @@ C="${CI_RUNTIME_DIR:-}"
 [ -n "$C" ] || { echo "job: CI_RUNTIME_DIR nicht gesetzt (Konfiguration: runtime_dir)" >&2; exit 2; }
 S="${CI_GUEST_SHARED:-}"
 [ -n "$S" ] || { echo "job: CI_GUEST_SHARED nicht gesetzt (Konfiguration: guest_shared)" >&2; exit 2; }
+# Optional per-installation environment for the proof run (e.g. CI_TEST_FRIST,
+# CI_FRIST_TESTS): key=value lines, sourced into the job's environment.
+if [ -r "$C/extra.env" ]; then
+	. "$C/extra.env"
+	export CI_TEST_FRIST CI_FRIST_TESTS 2>/dev/null || true
+fi
 export LD_LIBRARY_PATH="$C/bin"
 export PROOT_LOADER="$C/bin/proot-loader"
 export PROOT_TMP_DIR="$C/tmp"
