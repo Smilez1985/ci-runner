@@ -74,6 +74,8 @@ in it; the interface is stable, not bilingual.
 - [docs/roadmap.md](docs/roadmap.md) — the rules for this file and the
   decisions that shape the first code.
 - [docs/changelog.md](docs/changelog.md) — what changed.
+- [docs/lessons.md](docs/lessons.md) — CI and proof lessons from the first
+  caller that the runner reuses instead of re-solving.
 
 ## License
 
