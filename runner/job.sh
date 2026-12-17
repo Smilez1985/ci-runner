@@ -71,6 +71,9 @@ echo "== HEAD $(git rev-parse HEAD)"
 # checkout and carries over from job to job.
 if [ -d /job/hist ]; then
 	ln -sfn /job/hist/beleg-cache /job/work/repo/beleg-cache
+	# der Link ist ein lokaler Cache-Zugang, kein Inhalt des Repos: in die
+	# lokale Ausschlussdatei, sonst gilt der Arbeitsbaum als "nicht sauber".
+	grep -qxF beleg-cache .git/info/exclude 2>/dev/null || echo beleg-cache >> .git/info/exclude
 fi
 # Tools a test declares (werkzeuge.txt: name==version) take precedence in
 # the PATH: they come from the versioned tool store (/job/tools/<name>/
