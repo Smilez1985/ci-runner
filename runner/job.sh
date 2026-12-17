@@ -50,6 +50,13 @@ set -u
 SHA="${1:?sha}"
 VOLL="${2:-0}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Before the checkout there is no werkzeuge.txt yet — the clone itself needs
+# git. Bootstrap PATH: every version in the tool store (later replaced by the
+# strict per-test composition from werkzeuge.txt + global pins).
+for _d in /job/tools/*/*/bin; do
+	[ -d "$_d" ] && PATH="$_d:$PATH"
+done
+export PATH
 # TMPDIR im Gast ist /tmp (Bind auf jobdir/tmp); der Hostwert der App zeigt
 # auf einen Pfad, den es im Gast nicht gibt (mktemp scheitert sonst).
 export TMPDIR=/tmp TMP=/tmp TEMP=/tmp

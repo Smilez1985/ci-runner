@@ -321,7 +321,98 @@ public class RunnerService extends Service {
         r.put("sekunden", dauer);
         r.put("letzte_zeile", st.getOrDefault("letzte_zeile", ""));
         r.put("platz", platzVon(k));
+        if ("laeuft".equals(st.getOrDefault("zustand", ""))) {
+            r.put("beobachtung", beobachtung(jobdir, st));
+        }
         return r;
+    }
+
+    /** What a running job is doing right now — observation only, no verdict.
+     *  A process that made no CPU/log progress for minutes is still alive:
+     *  the state letter, the wait channel and open sockets name the reason. */
+    private JSONObject beobachtung(File jobdir, Map<String, String> st) throws Exception {
+        JSONObject b = new JSONObject();
+        int meinUid = android.os.Process.myUid();
+        int anzahl = 0;
+        String zustand = "";
+        String wchan = "";
+        boolean synSent = false;
+        File[] procs = new File("/proc").listFiles();
+        if (procs != null) {
+            for (File d : procs) {
+                String n = d.getName();
+                if (!n.matches("[0-9]+")) continue;
+                try {
+                    String status = new String(RunnerConfig.liesAlles(new File(d, "status")), StandardCharsets.UTF_8);
+                    int uid = -1;
+                    for (String z : status.split("\n")) {
+                        if (z.startsWith("Uid:")) {
+                            uid = Integer.parseInt(z.substring(4).trim().split("\\s+")[0]);
+                            break;
+                        }
+                    }
+                    if (uid != meinUid) continue;
+                    String cmd = new String(RunnerConfig.liesAlles(new File(d, "cmdline")), StandardCharsets.UTF_8).replace('\0', ' ');
+                    if (!(cmd.contains("/job/") || cmd.contains("/job ") || cmd.contains("ci-runner/rootfs")
+                            || cmd.contains("ci_lauf.py") || cmd.contains("einzellauf.py") || cmd.contains("inner.sh"))) continue;
+                    anzahl++;
+                    String stat = new String(RunnerConfig.liesAlles(new File(d, "stat")), StandardCharsets.UTF_8);
+                    int i = stat.lastIndexOf(')');
+                    if (i > 0) {
+                        String[] rest = stat.substring(i + 2).split(" ");
+                        if (rest.length > 0 && zustand.isEmpty()) zustand = rest[0];
+                    }
+                    if (wchan.isEmpty()) {
+                        try {
+                            String w = new String(RunnerConfig.liesAlles(new File(d, "wchan")), StandardCharsets.UTF_8).trim();
+                            if (!w.isEmpty() && !"0".equals(w)) wchan = w;
+                        } catch (Exception ignored) { }
+                    }
+                    // open sockets: is something waiting for a connection?
+                    File[] fds = new File(d, "fd").listFiles();
+                    if (fds != null) {
+                        for (File fd : fds) {
+                            try {
+                                String ziel = java.nio.file.Files.readSymbolicLink(fd.toPath()).toString();
+                                if (ziel.startsWith("socket:[")) {
+                                    String inode = ziel.substring(8, ziel.length() - 1);
+                                    for (String pfad : new String[]{"/proc/net/tcp", "/proc/net/tcp6"}) {
+                                        try {
+                                            String t = new String(RunnerConfig.liesAlles(new File(pfad)), StandardCharsets.UTF_8);
+                                            for (String z : t.split("\n")) {
+                                                if (z.contains(" " + inode + " ") && z.contains(" 02 ")) synSent = true;
+                                            }
+                                        } catch (Exception ignored) { }
+                                    }
+                                }
+                            } catch (Exception ignored) { }
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+        }
+        long cpuTicks = parseLong(st.get("cpu_ticks"), 0);
+        long fortschritt = parseLong(st.get("fortschritt"), parseLong(st.get("start"), 0));
+        long still = Math.max(0, (System.currentTimeMillis() - fortschritt) / 1000);
+        String hinweis;
+        if (anzahl == 0) {
+            hinweis = "kein Job-Prozess gefunden";
+        } else if (synSent) {
+            hinweis = "Prozess lebt, wartet auf eine ausgehende Verbindung (SYN_SENT)";
+        } else if ("R".equals(zustand)) {
+            hinweis = "Prozess rechnet";
+        } else if ("D".equals(zustand)) {
+            hinweis = "Prozess wartet auf Ein-/Ausgabe";
+        } else {
+            hinweis = "Prozess lebt und schlaeft (Zustand " + zustand + (wchan.isEmpty() ? "" : ", wartet auf " + wchan) + ")";
+        }
+        b.put("prozesse", anzahl);
+        b.put("prozess_zustand", zustand);
+        b.put("wartet_auf", wchan);
+        b.put("cpu_sekunden", cpuTicks / 100);
+        b.put("ohne_fortschritt_sekunden", still);
+        b.put("hinweis", hinweis + " -- kein Abbruchgrund");
+        return b;
     }
 
     public JSONObject ciErgebnis(JSONObject args, String von) throws Exception {
@@ -601,7 +692,7 @@ public class RunnerService extends Service {
             // job's process tree and no log growth for stillstandMinuten).
             long letzterFortschritt = System.currentTimeMillis();
             String letzteSignatur = fortschrittSignatur(jobdir);
-            long stillstandMs = Math.max(1, cfg.stillstandMinuten) * 60000L;
+            long letzteZustandsschreibung = 0;
             while (true) {
                 if (abbrechen) {
                     p.destroyForcibly();
@@ -611,11 +702,16 @@ public class RunnerService extends Service {
                 if (!sig.equals(letzteSignatur)) {
                     letzteSignatur = sig;
                     letzterFortschritt = System.currentTimeMillis();
-                } else if (System.currentTimeMillis() - letzterFortschritt > stillstandMs) {
-                    prozessbaumBeenden(p);
-                    p.destroyForcibly();
-                    jobScheitern(a, "Stillstand: seit " + cfg.stillstandMinuten + " min kein Fortschritt");
-                    return;
+                }
+                // A quiet stretch is NOT a failure: a run may wait (network,
+                // lock, sleep) for minutes. No automatic kill — the state is
+                // only reported, so a caller can look at it and decide.
+                if (System.currentTimeMillis() - letzteZustandsschreibung > 15000) {
+                    letzteZustandsschreibung = System.currentTimeMillis();
+                    Map<String, String> stx = stateLesen(jobdir);
+                    stx.put("cpu_ticks", sig.contains(":") ? sig.substring(0, sig.indexOf(':')) : "0");
+                    stx.put("fortschritt", String.valueOf(letzterFortschritt));
+                    stateSchreiben(jobdir, stx);
                 }
                 if (stopAsked) {
                     p.destroyForcibly();

@@ -264,7 +264,7 @@ night, and nobody learned it from the runner.
 
 | Limit | Value | Why |
 |---|---|---|
-| Stall guard (no wall clock) | no CPU time in the process tree and no log growth for 30 minutes by default (configurable), then `gescheitert: Stillstand` | a long run must not be killed for being long — 121 minutes is a legitimate run; only a stalled one is stopped |
+| No wall clock, no inactivity kill | none — a quiet stretch is **observed**, not judged | a long run must not be killed for being long, and a run that waits (network, lock, sleep) for minutes is still alive; killing it on "no CPU/log activity" would be a false positive |
 | Bundle size | 64 MiB per file | the gateway's file path caps a file at 64 MiB; measured job bundles run 8–17 MB. A bigger bundle is refused with 413 by the gateway and named as the reason by the runner |
 | Concurrent jobs | 1 by default; 2 allowed | 4 cores: measured, one comfortable, two tight |
 | Disk | job directory under a bounded quota; old jobs cleaned on start | a leak of 100 MB job trees fills a phone over weeks |
@@ -319,7 +319,7 @@ first full run.
 | The bundle is corrupt or the sha is unknown | Refused before unpacking, with the reason |
 | Disk full | Job refused at receive; current job stopped with a named reason |
 | Two jobs at once | Second waits for a slot, or is refused if the queue is full — never both at once |
-| Stall (no CPU time, no log growth) | Stopped with the named reason `Stillstand`; directory cleaned |
+| Quiet stretch (no CPU time, no log growth) | Not a failure. `ci_stand` adds a `beobachtung`: process count, state letter, wait channel, open sockets (e.g. SYN_SENT), CPU seconds, seconds without progress, and a plain sentence — observation only, no verdict |
 
 ## 8. Deliberately undecided
 

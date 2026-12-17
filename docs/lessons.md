@@ -70,11 +70,12 @@ list). Each entry names what the caller found and what the runner does with it.
 - **A run per commit, not per branch**: a commit during a run invalidates the
   proof (up to an hour). The runner takes a `sha`, and the order names the
   commit, never a branch.
-- **No wall-clock deadline; loop protection instead.** A run that needs 121
-  minutes must not be killed at 120. What is guarded is a stall: no CPU time
-  of the process tree and no log growth for a configured window, then the job
-  is reported `gescheitert: Stillstand` — a long run is never cut for being
-  long.
+- **No wall-clock deadline, and no automatic inactivity kill.** A run that
+  needs 121 minutes must not be killed at 120 — and a run that shows no CPU or
+  log progress for a few minutes is often simply waiting (network, lock,
+  sleep). The runner does not judge a quiet stretch: `ci_stand` reports an
+  observation (process state, wait channel, open sockets, CPU seconds,
+  seconds without progress) and the caller decides.
 - **Liveness means PID *and* CPU time.** A hung process looks alive; a
   watchdog that only checks a PID reports a dead run as healthy and a healthy
   run as dead. The runner keeps the job state on disk with step and timestamp,
