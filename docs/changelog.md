@@ -5,6 +5,13 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Tool inventory in the userland (17.12.):** ruff 0.16.10, shellcheck 0.11.0,
+  actionlint 1.7.12, ty 1.5.0, git 2.56.1, python3 3.14.11, bash 5.3.9 — the
+  versions the repository pins (ruff and shellcheck match its pin file; the
+  shellcheck version is read from the line that carries a number, not the
+  title line). `CI_WERKZEUGE` reports the measured versions; `voll=1` sets
+  `BELEG_VOLL=1`; a corrupt bundle ends with `git clone gescheitert`, rc 2.
+
 - **The executor runs a job end to end (17.12.).** A PRoot + Alpine aarch64
   userland (minirootfs 3.25, git/python3/bash) with the proot binary from the
   Termux package works **as the app uid** (no root, no Magisk prompt) — the

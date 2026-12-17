@@ -64,10 +64,13 @@ import json, subprocess
 w = {}
 for n, b in (("git", ["git", "--version"]), ("python3", ["python3", "--version"]),
              ("bash", ["bash", "--version"]), ("shellcheck", ["shellcheck", "--version"]),
-             ("ruff", ["ruff", "--version"])):
+             ("ruff", ["ruff", "--version"]), ("actionlint", ["actionlint", "-version"]),
+             ("ty", ["ty", "--version"])):
     try:
         r = subprocess.run(b, capture_output=True, text=True, timeout=20)
-        w[n] = (r.stdout or r.stderr).strip().splitlines()[0]
+        zeilen = (r.stdout or r.stderr).strip().splitlines()
+        # die erste Zeile MIT Ziffer (shellcheck: Titelzeile ohne Version, Version in Zeile 2)
+        w[n] = next((z for z in zeilen if any(c.isdigit() for c in z)), zeilen[0] if zeilen else "")
     except Exception:
         pass
 print(json.dumps(w))
