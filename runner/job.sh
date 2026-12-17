@@ -72,10 +72,12 @@ echo "== HEAD $(git rev-parse HEAD)"
 if [ -d /job/hist ]; then
 	ln -sfn /job/hist/beleg-cache /job/work/repo/beleg-cache
 fi
-# Tools are declared per test (werkzeuge.txt: name==version) plus the global
-# pins (tools/pins.txt). The PATH is built from exactly these versions out of
-# the versioned tool store (/job/tools/<name>/<version>/bin) -- not from the
-# userland. A declared version that is missing aborts the run with its name.
+# Tools a test declares (werkzeuge.txt: name==version) take precedence in
+# the PATH: they come from the versioned tool store (/job/tools/<name>/
+# <version>/bin). The standard lint tools (ruff, shellcheck, ty, pwsh,
+# actionlint) and the runner's own base (python3, age, git, bash, curl) stay
+# in the userland at their latest version. A declared version that is
+# missing aborts the run with its name.
 if [ -d /job/tools ]; then
 	TP=""
 	if [ -f /job/tools/pins.txt ]; then

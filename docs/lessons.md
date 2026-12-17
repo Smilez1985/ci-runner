@@ -88,12 +88,14 @@ list). Each entry names what the caller found and what the runner does with it.
 
 ## Tools and versions
 
-- **Every test declares its own tools — the sandbox has only the minimum.**
-  A pre-installed inventory would never match the versions the tests need:
-  each test names its dependencies, the source and the version (woa-l's
-  `werkzeuge.txt`: `name==version`) and fetches them in its bootstrap. A
-  missing tool is not a sandbox gap — the test's own declaration is the list.
-  The versions that ran go into the proof (`CI_WERKZEUGE`).
+- **Standard lint tools are always present at their latest version** — ruff,
+  shellcheck, ty, pwsh, actionlint — and the runner's own base carries what
+  its engine needs (python3, shell, age for the working-token decryption,
+  git for the clone, bash, curl). Everything else a test needs it declares
+  itself: `werkzeuge.txt` (`name==version`) names the version (and the
+  source), and the runner takes exactly that version from the versioned tool
+  store for the run (`PATH` precedence over the base). The versions that ran
+  go into the proof (`CI_WERKZEUGE`).
 - **Two findings about versions in the userland** (17.12.):
   * `age-keygen` from Alpine's age 1.4.0 produces a post-quantum hybrid pair
     by default; the caller expects the classic X25519 `age1…` pair — the

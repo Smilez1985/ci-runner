@@ -214,9 +214,16 @@ versions the tests need. A tool that a test lacks is not a sandbox gap: every
 test determines its own dependencies, names its source and its version, and
 fetches them in its bootstrap.
 
-- A test directory declares its tools in `werkzeuge.txt`
+- **Standard lint tools are always there, at their latest version**: ruff,
+  shellcheck, ty, pwsh (and actionlint) — they are mandatory in every test.
+  The runner's own base also carries what its engine needs: python3, a shell,
+  age (working-token decryption), git (clone), bash, curl. These are not
+  pinned per test.
+- A test directory declares additional tools in `werkzeuge.txt`
   (`name==version` per line; where a version does not come from the standard
-  package source, the declaration names the source too).
+  package source, the declaration names the source too). The declared
+  versions come from the versioned store and take precedence in the `PATH`
+  for that run.
 - Before the test runs, its bootstrap resolves every declared version from
   the named source, fetches exactly that version, verifies it and puts it
   under the job's tools directory; the `PATH` is built from those versions
