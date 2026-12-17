@@ -206,25 +206,32 @@ one specific device — its own doorbell, its own routes — are not part of the
 content proof at all; they are a check after installing, and they belong to the
 device that installs.
 
-### Pinned tools, chosen per test
+### Tools: declared by each test, fetching in its bootstrap
 
-Tools are not pinned once for the whole run. The runner keeps a versioned
-inventory on disk — `<root>/tools/<name>/<version>/bin/…` — and each test
-directory may carry a file `werkzeuge.txt` in the same format as the
-repository's pin file (`name==version` per line).
+**The base sandbox is minimal on purpose.** It has the userland and nothing a
+test did not ask for — a general pre-installed inventory would never match the
+versions the tests need. A tool that a test lacks is not a sandbox gap: every
+test determines its own dependencies, names its source and its version, and
+fetches them in its bootstrap.
 
-For a run the runner builds a `PATH` from exactly those versions and hands it
-to the child process.
-
-- No `werkzeuge.txt` in a test directory: the repository's global pin applies.
-- A version named there that is not in the inventory: **the run aborts with a
-  clear message**. It never falls back to another version that happens to be
-  installed — that is how a run turns green against the wrong toolchain.
-- The versions that actually ran are written into the proof, per tool name.
-  Without them "green" is not reproducible a week later.
-
-A job has no network, so the inventory changes only when the runner is set up
-or updated — and the callers are told when it does.
+- A test directory declares its tools in `werkzeuge.txt`
+  (`name==version` per line; where a version does not come from the standard
+  package source, the declaration names the source too).
+- Before the test runs, its bootstrap resolves every declared version from
+  the named source, fetches exactly that version, verifies it and puts it
+  under the job's tools directory; the `PATH` is built from those versions
+  only.
+- A declared version that cannot be resolved or fetched: **the run aborts
+  with a named reason**. It never falls back to a different version that
+  happens to be installed — that is how a run turns green against the wrong
+  toolchain.
+- The versions that actually ran are reported in the proof, per tool name
+  (`CI_WERKZEUGE`). Without them, "green" is not reproducible a week later.
+- Dependencies are per test, so two tests of the same run may legitimately
+  need different versions of the same tool.
+- Fetched versions are cached by content on the runner (across jobs) so a
+  later job does not download them again; the `PATH` composition stays per
+  test.
 
 ## 4a. Completion action
 

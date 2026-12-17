@@ -87,16 +87,18 @@ list). Each entry names what the caller found and what the runner does with it.
 
 ## Tools and versions
 
-- **The tool inventory is pinned per version**, not "whatever is installed":
-  the repository's pin file names ruff 0.16.10, shellcheck 0.11.0,
-  actionlint 1.7.12 (and ty). The runner's userland carries exactly these
-  versions and reports the measured ones in `CI_WERKZEUGE`.
-- **Two new installs in the userland, both measured** (17.12.):
+- **Every test declares its own tools — the sandbox has only the minimum.**
+  A pre-installed inventory would never match the versions the tests need:
+  each test names its dependencies, the source and the version (woa-l's
+  `werkzeuge.txt`: `name==version`) and fetches them in its bootstrap. A
+  missing tool is not a sandbox gap — the test's own declaration is the list.
+  The versions that ran go into the proof (`CI_WERKZEUGE`).
+- **Two findings about versions in the userland** (17.12.):
   * `age-keygen` from Alpine's age 1.4.0 produces a post-quantum hybrid pair
-    by default; the caller expects the classic X25519 `age1…` pair. A wrapper
-    (`age-keygen -pq=false`) keeps the classic keys.
-  * `curl` is needed by the briefkasten tests (file path, port checks) and was
-    installed into the userland.
+    by default; the caller expects the classic X25519 `age1…` pair — the
+    classic pair comes from `age-keygen -pq=false` (the declared age version).
+  * `curl` must be there because the briefkasten tests call it; it belongs in
+    that test's own dependency declaration.
 - **Privileged commands do not run inside PRoot** (`su` refuses: "Access
   denied"). The runner runs a host-side bridge outside PRoot: a command from
   the guest is executed by the app uid and the answer is read back — the
