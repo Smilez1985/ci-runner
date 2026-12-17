@@ -139,6 +139,40 @@ SYSBIND=""
 for d in /system /system_ext /vendor /apex /product /linkerconfig; do
 	[ -e "$d" ] && SYSBIND="$SYSBIND -b $d:$d"
 done
+# Privileged-exec bridge: the guest's android-shizuku-cli shim writes a
+# command to <jobdir>/su.req; this host-side loop (app uid, OUTSIDE proot --
+# su inside proot is denied) runs 'su -c' and puts the answer back as
+# su.out / su.err / su.rc. The guest shim reads them and prints the JSON.
+SU="${SU_BIN:-}"
+if [ -z "$SU" ]; then
+	for d in /system_ext/bin/su /system/bin/su /system/xbin/su; do
+		[ -x "$d" ] && SU="$d" && break
+	done
+fi
+su_bruecke() {
+	while [ ! -e "$JOBDIR/.su_stop" ]; do
+		if [ -f "$JOBDIR/su.req" ]; then
+			_cmd="$(cat "$JOBDIR/su.req" 2>/dev/null)"
+			rm -f "$JOBDIR/su.req"
+			if [ -n "$SU" ]; then
+				"$SU" -c "$_cmd" > "$JOBDIR/su.out.tmp" 2> "$JOBDIR/su.err.tmp"
+				echo $? > "$JOBDIR/su.rc.tmp"
+			else
+				: > "$JOBDIR/su.out.tmp"
+				echo "kein su auf dem Geraet" > "$JOBDIR/su.err.tmp"
+				echo 69 > "$JOBDIR/su.rc.tmp"
+			fi
+			mv "$JOBDIR/su.out.tmp" "$JOBDIR/su.out"
+			mv "$JOBDIR/su.err.tmp" "$JOBDIR/su.err"
+			mv "$JOBDIR/su.rc.tmp" "$JOBDIR/su.rc"
+		fi
+		sleep 0.2
+	done
+}
+rm -f "$JOBDIR/.su_stop" "$JOBDIR/su.req" "$JOBDIR/su.out" "$JOBDIR/su.err" "$JOBDIR/su.rc" 2>/dev/null
+su_bruecke &
+SUBRIDGE=$!
+
 "$C/bin/proot" -0 -r "$C/rootfs" \
 	-b /proc -b /dev -b /sys \
 	-b "$JOBDIR:/job" \
@@ -148,6 +182,12 @@ done
 	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
+
+# Stop the privileged-exec bridge and remove its request/answer files.
+touch "$JOBDIR/.su_stop" 2>/dev/null
+kill "$SUBRIDGE" 2>/dev/null
+rm -f "$JOBDIR/.su_stop" "$JOBDIR/su.req" "$JOBDIR/su.out" "$JOBDIR/su.err" "$JOBDIR/su.rc" \
+      "$JOBDIR/su.out.tmp" "$JOBDIR/su.err.tmp" "$JOBDIR/su.rc.tmp" 2>/dev/null
 
 # The proof JSON: the app reads <jobdir>/beleg.json. The caller's script may
 # write it directly there (guest /job/beleg.json) or under the guest's

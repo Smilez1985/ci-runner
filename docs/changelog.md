@@ -5,6 +5,19 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Privileged exec: host-side su bridge (17.12.).** `su` is denied inside
+  PRoot, so the guest's `android-shizuku-cli` shim does not run su itself:
+  it writes the command to `<jobdir>/su.req`, the job script's host-side
+  loop (app uid, outside PRoot) runs `su -c` and writes `su.out`/`su.err`/
+  `su.rc`, the shim prints the JSON the scripts expect. Measured: a guest
+  command returned `uid=0(root)`. The app is authorized in Shizuku
+  (participant entry in its package list) and has the superuser policy.
+  Test side for the runner: `CI_TEST_PARALLEL=1`; `age-keygen` is wrapped to
+  produce the classic X25519 pair (Alpine's age 1.4.0 defaults to a
+  post-quantum hybrid pair); `BELEG_DATEI`/`BELEG_LOGS` are not set (the
+  runner mode uses its default path beside the checkout and the job script
+  collects it from there).
+
 - **MCP over HTTP replaces polling (user decision, 17.12.).** The app serves
   the tools on port 8916 (`initialize`, `ping`, `tools/list`, `tools/call`;
   Bearer auth against a copy of the gateway participant list, name from the
