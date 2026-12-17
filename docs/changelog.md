@@ -5,6 +5,16 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **First real run reached the end (woa9, 3fbec28): rc=0, but the proof was
+  not valid** — while it ran, the tool base was being re-ordered (user
+  correction: standard lint tools latest in the userland; age/git/bash/curl
+  as engine dependencies). What the run exposed and what was fixed: git 2.47.3
+  from the version store was only the binary — its `git-core` helpers
+  (git-receive-pack/upload-pack/shell) are now in the store with a wrapper
+  that resolves its own path; the wrapper uses `readlink -f` so it also works
+  when called through `libexec/git-core/git`. The 13 `test_uuo_einhaengen`
+  tests that failed with `git-receive-pack: not found` pass afterwards.
+
 - **Versioned tool store and per-test PATH (17.12.).** Tools are not taken
   from the userland but from a versioned store (`<runtime>/tools/<name>/
   <version>/bin`), filled from the versions the tests declare in
