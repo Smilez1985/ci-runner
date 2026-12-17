@@ -108,6 +108,14 @@ public class RunnerService extends Service {
     private void melden(String s) {
         status = s;
         meldung = s;
+        android.util.Log.i("ci-runner", s);
+        try {
+            schreibe(new File(getFilesDir(), "status.txt"),
+                    new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
+                            .format(new java.util.Date()) + " " + s + "\n");
+        } catch (IOException e) {
+            // status file is diagnostics only
+        }
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_ID, notifikation(s));
     }
