@@ -5,6 +5,17 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Message format agreed with the first caller (17.12., design.md §2).**
+  One line of `key=value` tokens per message, operation first; unknown or
+  missing fields are refused and nothing starts. Start:
+  `ci_starten kennung=<k> sha=<40hex> datei=<name> nr=<nr> groesse=<bytes> sha256=<64hex> [voll=ja]`;
+  the bundle is uploaded with `gross.sh senden … --keine-nachricht` (one job,
+  one message). Terminal answers carry the proof as a file reference
+  (`<kennung>-beleg.json`), never the JSON inside the message; `ci_stand`,
+  `ci_abbrechen`, `ci_kapazitaet` answer their own line. Two small proposals
+  to the caller: `kennung=` also in the line (subject and token must agree) and
+  `voll=ja` as a regular key instead of a bare word.
+
 - **No `fremd`: the runner is an ordinary gateway participant (user decision,
   17.12.).** It carries a participant name and its own token (`ci-runner`,
   `ci-runner-1` …), signs in with `klingel_wach`, gets jobs as post from the

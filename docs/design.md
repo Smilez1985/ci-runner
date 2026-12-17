@@ -44,9 +44,54 @@ that language:
 
 All five travel as post, not as tool calls: a request is a message from a
 participant on the runner's positive list, and the runner answers by message
-under its own name (completion states are fixed in §4a). The exact text form
-of a request is to be agreed with the first caller; what it must carry is
-fixed: the operation, and for `ci_starten` the commit and the bundle file.
+under its own name (completion states are fixed in §4a).
+
+### Message format
+
+Agreed with the first caller on 17.12. (deviations marked *proposal*, to be
+confirmed by the caller).
+
+**One message is one line of `key=value` tokens**, separated by whitespace.
+The first token is the operation. Unknown operation, unknown field, missing
+required field or a value that does not parse: the job is **not** started and
+the answer is `CI abgelehnt: <grund>` (no id exists). Field order is free.
+
+| Request | Line |
+|---|---|
+| start | `ci_starten kennung=<k> sha=<40hex> datei=<name> nr=<nr> groesse=<bytes> sha256=<64hex> [voll=ja]` |
+| status | `ci_stand kennung=<k>` |
+| cancel | `ci_abbrechen kennung=<k>` |
+| capacity | `ci_kapazitaet` |
+
+- The subject of a start message is `CI-Auftrag <kennung>`. `kennung` is
+  chosen by the sender (`<sha7>` or `<sha7>-2` for a second run) and must not
+  belong to a job that is still held; a duplicate is refused.*proposal: the
+  `kennung=<k>` token is also in the line, and subject and token must agree —
+  one parser, no reliance on subject text.*
+- `voll=ja` asks for a full run (`BELEG_VOLL=1`); absent or `voll=nein` means
+  no. *proposal: a `key=value` token like every other field, instead of a bare
+  word.*
+- `datei`, `nr`, `groesse`, `sha256` describe the uploaded bundle (see below).
+  The runner fetches by `nr`, requires the fetched file's name to equal
+  `datei`, and checks size and sha256 before unpacking.
+
+**Answers** (from `ci-runner` to the sender, one line, `key=value`):
+
+- terminal state — subject `CI <kennung>: rc=<n>` / `CI <kennung>: abgebrochen`
+  / `CI <kennung>: gescheitert: <grund>`, line
+  `rc=<n> dauer=<sek> kennung=<k> [beleg=<kette> nr=<nr> groesse=<bytes> sha256=<hex>]`.
+  The four proof fields refer to the proof file, not to the bundle: the proof
+  JSON (6–8 KB) is uploaded through the gateway's file path under the name
+  `<kennung>-beleg.json` and only its reference is named. Without a proof
+  (failed to run) the `beleg=…` part is absent.
+- `ci_stand kennung=<k>` →
+  `ci_stand kennung=<k> zustand=<…> schritt=<…> sekunden=<n> letzte_zeile=<text>`.
+  `letzte_zeile` is the **last** field: its value is the rest of the line,
+  newlines replaced by spaces, capped at 200 characters.
+- `ci_abbrechen kennung=<k>` → `ci_abbrechen kennung=<k> zustand=<…>`.
+- `ci_kapazitaet` → `ci_kapazitaet kerne=<n> ram_frei=<n> laufend=<n> grenze=<n>`.
+
+Numbers are decimal without separators; seconds are whole seconds.
 
 **A knock is acknowledged only when the job is on disk.** The gateway retries
 a message that was not acknowledged; an acknowledgement before the job is
@@ -61,7 +106,9 @@ through the gateway's **file path** (`/gross`, same gateway, same participant
 token, HTTP body, up to 64 MiB):
 
 - the sender uploads the bundle to the gateway for the runner as recipient
-  (`gross.sh senden <bundle> ci-runner`);
+  (`gross.sh senden <bundle> ci-runner --name <kette> --keine-nachricht`) —
+  the automatic file notice is suppressed because the `ci_starten` message is
+  the single job message: one job, one message;
 - the gateway keeps the bytes as they are, never unpacks;
 - the runner fetches the file by name or number with its own token
   (`gross.sh holen <name>`), verifies size and sha256 and unpacks it itself;
@@ -79,7 +126,7 @@ check out `sha`, run `sh ci/beleg_abschluss.sh <sha>` **unchanged**. Whether to
 run everything or only what changed is decided inside the script from its own
 proof cache — a caller parameter would be a second opinion about selection.
 
-`voll: true` asks for a full run; the runner translates it into the environment
+`voll=ja` asks for a full run; the runner translates it into the environment
 variable the script already reads (`BELEG_VOLL=1`). The flag is not written into
 the commit — a run flag stored in the repository would make the same commit mean
 two different things.
@@ -263,10 +310,6 @@ A job over its limit is stopped with a named reason; it is not silently killed.
 - **Checkpointed resume** — whether a job survives an app kill, or is simply
   reported as interrupted. Start with "reported"; resume only if the measured
   loss justifies the complexity.
-- **The exact text form of a request message** — which line starts a job, where
-  the file reference and `voll` sit, whether the file notice of the gateway's
-  file path is used or suppressed (`--keine-nachricht`). Interface with the
-  first caller; decided together, then written down here.
 - **Token lifetime** — format and rotation are the gateway operator's
   (`ci-runner` has a participant token like any other participant). Where the
   token lives on the runner device is configuration.
