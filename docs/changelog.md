@@ -5,6 +5,25 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **The executor runs a job end to end (17.12.).** A PRoot + Alpine aarch64
+  userland (minirootfs 3.25, git/python3/bash) with the proot binary from the
+  Termux package works **as the app uid** (no root, no Magisk prompt) — the
+  probe ran `id` inside the guest and reported uid 0 by proot's -0. The
+  executor script (`job.sh` in the runtime directory) clones the bundle into a
+  throwaway checkout, checks out `<sha>`, runs `sh ci/beleg_abschluss.sh
+  <sha>` inside the guest with `CI_ART`/`CI_INSTANZ`/… from the app and the
+  measured `CI_ROOTFS`/`CI_ROOT`/`CI_SHIZUKU`/`CI_WERKZEUGE`, maps the guest's
+  `/var/minis` and `/tmp` to per-job directories, and collects the proof as
+  `beleg.json`. First full round through the real gateway (order file →
+  poll → bundle → executor → post): `CI test1: rc=0` with
+  `beleg=test1-beleg.json nr=8 …`.
+- **Finding for the caller side:** the current `ci/beleg_abschluss.sh` of the
+  main repository writes to an absolute `/var/minis/shared/woa-l/belege/…`
+  and ends with `ci/beleg_einspielen.sh` (publishing and installing through
+  the caller's skill tree and participant token). Neither exists in a runner
+  userland, so the script needs a runner mode (or a proof-only path) before a
+  real order of that repository can run here.
+
 - **First code: the runner service exists (17.12.).** Android foreground
   service on boot (`RunnerService`, `BootReceiver`), config in the app's
   files dir (URLs, token, chain, positive list, executor, limit), poll of
