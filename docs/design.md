@@ -38,81 +38,59 @@ and may **not** `klingel_wach`, read post, or be the recipient of a message —
 a post addressed to it is refused, and a broadcast does not list it as a
 recipient.
 
-**So a job does not arrive as post.** It arrives as a **file** addressed to
-the runner (see "The bundle does not travel inside a message" below for the
-transport): the caller uploads a one-line order file under the fixed chain
-name `ci-auftrag` for `ci-runner`, and the runner polls the gateway for it
-(`GET /gross?name=ci-auftrag&meta=1`, allowed for a send-only participant),
-looking for a number it has not processed yet. A poll takes the metadata
-(`nr`, name, sender, size, sha256); only a new `nr` from a sender on the
-positive list triggers a download and the order is parsed from the file.
+**How a job arrives (user decision, 17.12., 15:31).** No polling: the app
+serves MCP over HTTP on **port 8916** and the callers speak the tools over it.
 
-The five operations keep their names because the first caller is written in
-that language:
+- Endpoint: `http://<runner>:8916/` — JSON-RPC 2.0 (`initialize`, `ping`,
+  `tools/list`, `tools/call`), answers `application/json`.
+- Auth: `Authorization: Bearer <participant token>`. The runner keeps a copy
+  of the gateway's participant list (names and sha256 hashes only) and takes
+  the caller's name from the token; send-only participants cannot call.
+- The bundle still travels through the gateway's file path (§ below): the
+  caller uploads it for `ci-runner`, then passes its `/gross` number `nr` to
+  `ci_starten`. The runner fetches it with its own token.
+- Every participant of the gateway may use the runner (no separate list).
 
-| Operation | Input | Answer |
+| Tool | Input | Answer |
 |---|---|---|
-| `ci_starten` | bundle file reference, `sha`, optional `voll` (default `false`) | `id`, `zustand` |
-| `ci_stand` | `id` | `zustand`, `schritt`, `sekunden`, `letzte_zeile` |
-| `ci_ergebnis` | `id` | `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
-| `ci_abbrechen` | `id` | `zustand` |
-| `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze` |
+| `ci_starten` | `sha` (40hex), `nr`, optional `kennung`, `voll`, `seit`, `datei`/`groesse`/`sha256`, `arbeits_token_age` | `kennung`, `zustand` (`genommen`/`wartet`), `platz` |
+| `ci_stand` | `kennung` | `zustand`, `schritt`, `sekunden`, `letzte_zeile`, `platz` |
+| `ci_ergebnis` | `kennung` | `zustand`, `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
+| `ci_abbrechen` | `kennung` | `zustand` |
+| `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze`, `warteschlange`, `parallel_moeglich`, `grund` |
+| `ci_frage` | `frage`, optional `kennung` | `antwort` (from stored state and log; no LLM) |
 
-Requests arrive through the `ci-auftrag` file; the runner answers by post
-under its own name (completion states are fixed in §4a). A sender that is not
-on the positive list is ignored — the sender's identity comes from the
-metadata the gateway gives for the file.
+- `kennung` defaults to `sha[0:7]`; it must not belong to a held job.
+- `seit` (40hex) becomes `BELEG_SEIT`; `voll` becomes `BELEG_VOLL=1`.
+- A caller may have one job at a time. Another job waits in a FIFO queue
+  (`zustand=wartet`, `platz`); `ci_kapazitaet` measures free RAM before it
+  answers whether the next parallel job fits.
+- Results are posted automatically to the caller under the runner's own
+  (send-only) name — `CI <kennung>: rc=<n>` / `abgebrochen` /
+  `gescheitert: <grund>` (§4a). `ci_stand`/`ci_ergebnis` are the fallback for
+  a run that dies silently.
 
-### Message format
+### The working token for publishing/installing
 
-Agreed with the first caller on 17.12.
+The runner may run the publish/install step of a proof itself
+(`RUNNER_EINSPIELEN=ja`). For that the caller sends its own participant token
+as an age ciphertext in `arbeits_token_age` (X25519 recipient key of the
+runner; the private key is a file on the runner, 0600). The runner decrypts
+only for the job, writes a temporary `BRIEFKASTEN_KONFIG` (token file 0600,
+`BRIEFKASTEN_URLS`, `MINIS_INSTANZ=<caller>`) and `SKILLABGLEICH_SKILLS` in the
+job directory, deletes them after the job, and never writes the token to a
+log.
 
-**One message is one line of `key=value` tokens**, separated by whitespace.
-The first token is the operation. Unknown operation, unknown field, missing
-required field or a value that does not parse: the job is **not** started and
-the answer is `CI abgelehnt: <grund>` (no id exists). Field order is free.
+### The old order channel (kept until the callers switch)
 
-| Request | Line |
-|---|---|
-| start | `ci_starten kennung=<k> sha=<40hex> datei=<name> nr=<nr> groesse=<bytes> sha256=<64hex> [voll=ja]` |
-| status | `ci_stand kennung=<k>` |
-| cancel | `ci_abbrechen kennung=<k>` |
-| capacity | `ci_kapazitaet` |
-
-- The line lives in a file uploaded under the chain name `ci-auftrag` for
-  `ci-runner`. There is no subject: `kennung` is a token like any other
-  (`kennung=<k>`), chosen by the sender (`<sha7>` or `<sha7>-2` for a second
-  run). It must not belong to a job that is still held; a duplicate is
-  refused.
-- `voll=ja` asks for a full run (`BELEG_VOLL=1`); absent or `voll=nein` means
-  no.
-- `datei`, `nr`, `groesse`, `sha256` describe the uploaded bundle (see below).
-  The runner fetches by `nr`, requires the fetched file's name to equal
-  `datei`, and checks size and sha256 before unpacking.
-
-**Answers** (from `ci-runner` to the sender, by post, one line of
-`key=value`):
-
-- terminal state — subject `CI <kennung>: rc=<n>` / `CI <kennung>: abgebrochen`
-  / `CI <kennung>: gescheitert: <grund>`, line
-  `rc=<n> dauer=<sek> kennung=<k> [beleg=<kette> nr=<nr> groesse=<bytes> sha256=<hex>]`.
-  The four proof fields refer to the proof file, not to the bundle: the proof
-  JSON (6–8 KB) is uploaded through the gateway's file path under the name
-  `<kennung>-beleg.json` and only its reference is named. Without a proof
-  (failed to run) the `beleg=…` part is absent.
-- `ci_stand kennung=<k>` →
-  `ci_stand kennung=<k> zustand=<…> schritt=<…> sekunden=<n> letzte_zeile=<text>`.
-  `letzte_zeile` is the **last** field: its value is the rest of the line,
-  newlines replaced by spaces, capped at 200 characters.
-- `ci_abbrechen kennung=<k>` → `ci_abbrechen kennung=<k> zustand=<…>`.
-- `ci_kapazitaet` → `ci_kapazitaet kerne=<n> ram_frei=<n> laufend=<n> grenze=<n>`.
-
-Numbers are decimal without separators; seconds are whole seconds.
-
-**A polled order is marked seen only when the job is on disk.** A crash
-between reading the file and recording the job must leave the order
-unprocessed, not lost: the last processed `nr` is written after the job record,
-never before.
+Before the MCP tools existed, the job arrived as a one-line order file under
+the chain name `ci-auftrag` that the runner polled (`GET
+/gross?name=ci-auftrag&meta=1`, a new `nr` from a sender on the positive
+list). The line is `key=value` tokens, operation first:
+`ci_starten kennung=<k> sha=<40hex> datei=<name> nr=<nr> groesse=<bytes>
+sha256=<64hex> [voll=ja] [seit=<40hex>]`; `ci_stand`, `ci_abbrechen`,
+`ci_kapazitaet` travel the same way. Unknown fields refuse the order. The
+runner keeps this path until the first caller has switched to the tools.
 
 ### The bundle does not travel inside a message
 

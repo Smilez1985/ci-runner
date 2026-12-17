@@ -5,6 +5,24 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **MCP over HTTP replaces polling (user decision, 17.12.).** The app serves
+  the tools on port 8916 (`initialize`, `ping`, `tools/list`, `tools/call`;
+  Bearer auth against a copy of the gateway participant list, name from the
+  token, send-only participants cannot call). Tools: `ci_starten` (`sha`,
+  `nr`, optional `kennung`, `voll`, `seit`, `datei`/`groesse`/`sha256`,
+  `arbeits_token_age`), `ci_stand`, `ci_ergebnis`, `ci_abbrechen`,
+  `ci_kapazitaet`, `ci_frage`. One job per caller, FIFO queue for the rest,
+  free RAM measured before answering `parallel_moeglich`.
+- **Working token for the publish/install step:** the caller sends its
+  participant token as an age ciphertext (X25519 recipient key of the runner)
+  in `arbeits_token_age`; the executor decrypts it inside the userland only
+  for that job, writes a temporary `BRIEFKASTEN_KONFIG` /`SKILLABGLEICH_SKILLS`
+  and `RUNNER_EINSPIELEN=ja`, and deletes all of it after the job. Measured:
+  the synthetic job saw `RUNNER_EINSPIELEN=ja`, the config, the URLs and a
+  14-byte token file; afterwards the token occurs nowhere in the app data.
+- The woa-l runner-mode environment names are passed: `BELEG_DATEI`,
+  `BELEG_LOGS`, `BELEG_SEIT`, `BELEG_VOLL`, `RUNNER_EINSPIELEN`.
+
 - **Tool inventory in the userland (17.12.):** ruff 0.16.10, shellcheck 0.11.0,
   actionlint 1.7.12, ty 1.5.0, git 2.56.1, python3 3.14.11, bash 5.3.9 — the
   versions the repository pins (ruff and shellcheck match its pin file; the
