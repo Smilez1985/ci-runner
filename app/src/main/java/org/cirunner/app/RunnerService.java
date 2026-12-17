@@ -691,7 +691,7 @@ public class RunnerService extends Service {
             }
         }
         for (int pid : pidListe) {
-            try { int r = android.os.Process.sendSignal(pid, 9); } catch (Exception ignored) { }
+            try { android.os.Process.sendSignal(pid, 9); } catch (Exception ignored) { }
         }
     }
 
