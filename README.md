@@ -11,10 +11,12 @@ because it shared a session with everything else.
 
 ci-runner is the opposite shape. It is an app on the device that **owns the
 process tree** — started by the system, not by a turn. It is a normal
-participant at the message gateway: it takes a job as post, fetches the git
-bundle from the gateway's file path, unpacks the repository into a throwaway
-directory, runs the repository's own proof script unchanged, and posts the
-result under its own name.
+participant at the message gateway — a send-only one: it has no LLM and no
+doorbell. It takes a job from a one-line order file (`ci-auftrag`) that the
+caller uploads through the gateway's file path, fetches the git bundle from the
+same path, unpacks the repository into a throwaway directory, runs the
+repository's own proof script unchanged, and posts the result under its own
+name.
 
 **Status: scaffold.** Design, roadmap and this README exist. There is no code
 yet and nothing here claims to work.
@@ -22,15 +24,15 @@ yet and nothing here claims to work.
 ## The shape
 
 ```
-s25 ──post: ci_starten──▶ gateway ──knock──▶ ci-runner (app, foreground service)
-     ──file path /gross──▶          ◀──file──  │  owns a sandbox
-                                                ├─ job dir, unpacked from a git bundle
-                                                ├─ pinned toolchain, no network
-                                                └─ runs: sh ci/beleg_abschluss.sh <sha>
-s25 ◀──post: CI <id>: rc=<n>── gateway ◀── rc, duration, proof JSON
+s25 ──file path /gross (order + bundle)──▶ gateway ◀──poll── ci-runner (app, foreground service)
+                                                              │  owns a sandbox
+                                                              ├─ job dir, unpacked from a git bundle
+                                                              ├─ pinned toolchain, no network
+                                                              └─ runs: sh ci/beleg_abschluss.sh <sha>
+s25 ◀──post: CI <id>: rc=<n> ── gateway ◀── proof file + rc, duration, proof JSON
 ```
 
-One job at a time by default; five operations, all as messages:
+One job at a time by default; five operations, all as one-line messages:
 
 | Operation | Does |
 |---|---|

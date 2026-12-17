@@ -41,18 +41,21 @@ A number carries its source.
       the background.
       Blocker: none (the build path is measured — see the changelog).
 
-- [ ] **The five operations exist with exactly these names and shapes, as post.**
+- [ ] **The five operations exist with exactly these names and shapes, as a
+      one-line order file.**
       Goal: `ci_starten`, `ci_stand`, `ci_ergebnis`, `ci_abbrechen`,
-      `ci_kapazitaet` — each a message from a participant on the positive list,
-      answered by post; the exact text form agreed with the first caller.
+      `ci_kapazitaet` — one line of `key=value` tokens, uploaded under
+      `ci-auftrag` for the runner; unknown fields are refused; the runner
+      polls the chain and answers by post.
       Blocker: none. The names are the caller's language because the first
       caller is written in it.
 
-- [ ] **The runner is a participant with its own identity.**
+- [ ] **The runner is a send-only participant with its own identity.**
       Goal: own name and token at the gateway (`ci-runner`, `ci-runner-1` …),
-      signed in like every other participant with `klingel_wach`, receives the
-      gateway's knock on its own listener, and posts results under that name.
+      registered on the send-only line (`ci-runner <sha256> senden`): may post
+      and use `/gross`, may not sign in a doorbell or be a recipient of post.
       No `fremd` label anywhere — not in the gateway, not in `CI_ART`.
+      Blocker: gateway with the send-only line (measured: 0.2.0-beta.6).
 
 - [ ] **The bundle travels through the gateway's file path, not a message.**
       Goal: sender uploads the bundle to the gateway for the runner

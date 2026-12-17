@@ -5,6 +5,19 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Send-only participant: no LLM, no doorbell (user decision, 17.12.).**
+  The runner never receives post: the gateway registers it on the send-only
+  line (`ci-runner <sha256> senden`), refuses `klingel_wach`, reading and any
+  post addressed to it. Therefore the job no longer arrives as post: the
+  caller uploads a one-line order file under the chain name `ci-auftrag` for
+  `ci-runner`, the runner polls `GET /gross?name=ci-auftrag&meta=1` for a new
+  `nr` from a sender on the positive list, downloads it by `nr`, verifies
+  size and sha256, and parses the same key=value line (now with `kennung=` in
+  the line — the earlier proposal became the format because a file has no
+  subject). Answers (terminal state, `ci_stand`, `ci_abbrechen`,
+  `ci_kapazitaet`) stay post from `ci-runner`. A polled order is marked seen
+  only after the job record is on disk.
+
 - **Message format agreed with the first caller (17.12., design.md §2).**
   One line of `key=value` tokens per message, operation first; unknown or
   missing fields are refused and nothing starts. Start:

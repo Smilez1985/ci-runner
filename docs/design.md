@@ -23,13 +23,29 @@ started it adds nothing.
 
 ## 2. Interface
 
-**The runner is a normal participant at the message gateway.** Not a service
-with its own protocol, and not a special role: it has a participant name (on
-the first device `ci-runner`, more runners `ci-runner-1`, `ci-runner-2` …) and
-its own token, the name is derived from the token at the gateway and never
-taken from a payload. It signs in with `klingel_wach` like every other
-participant and receives its post as a knock on its own listener. There is no
-`fremd` label: the identity of a runner is its participant name.
+**The runner is a send-only participant at the message gateway.** It has a
+participant name (on the first device `ci-runner`, more runners `ci-runner-1`,
+`ci-runner-2` …) and its own token; the name is derived from the token at the
+gateway and never taken from a payload. There is no `fremd` label: the
+identity of a runner is its participant name.
+
+**It has no LLM and no doorbell** (user decision, 17.12.). A script sends what
+the runner has to say; anything the gateway sends it would have to wake
+something that does not exist. The gateway therefore registers it on the
+send-only line (`ci-runner <sha256> senden`): it may post
+(`briefkasten_senden`) and upload or fetch its own files through `/gross`,
+and may **not** `klingel_wach`, read post, or be the recipient of a message —
+a post addressed to it is refused, and a broadcast does not list it as a
+recipient.
+
+**So a job does not arrive as post.** It arrives as a **file** addressed to
+the runner (see "The bundle does not travel inside a message" below for the
+transport): the caller uploads a one-line order file under the fixed chain
+name `ci-auftrag` for `ci-runner`, and the runner polls the gateway for it
+(`GET /gross?name=ci-auftrag&meta=1`, allowed for a send-only participant),
+looking for a number it has not processed yet. A poll takes the metadata
+(`nr`, name, sender, size, sha256); only a new `nr` from a sender on the
+positive list triggers a download and the order is parsed from the file.
 
 The five operations keep their names because the first caller is written in
 that language:
@@ -42,14 +58,14 @@ that language:
 | `ci_abbrechen` | `id` | `zustand` |
 | `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze` |
 
-All five travel as post, not as tool calls: a request is a message from a
-participant on the runner's positive list, and the runner answers by message
-under its own name (completion states are fixed in §4a).
+Requests arrive through the `ci-auftrag` file; the runner answers by post
+under its own name (completion states are fixed in §4a). A sender that is not
+on the positive list is ignored — the sender's identity comes from the
+metadata the gateway gives for the file.
 
 ### Message format
 
-Agreed with the first caller on 17.12. (deviations marked *proposal*, to be
-confirmed by the caller).
+Agreed with the first caller on 17.12.
 
 **One message is one line of `key=value` tokens**, separated by whitespace.
 The first token is the operation. Unknown operation, unknown field, missing
@@ -63,19 +79,19 @@ the answer is `CI abgelehnt: <grund>` (no id exists). Field order is free.
 | cancel | `ci_abbrechen kennung=<k>` |
 | capacity | `ci_kapazitaet` |
 
-- The subject of a start message is `CI-Auftrag <kennung>`. `kennung` is
-  chosen by the sender (`<sha7>` or `<sha7>-2` for a second run) and must not
-  belong to a job that is still held; a duplicate is refused.*proposal: the
-  `kennung=<k>` token is also in the line, and subject and token must agree —
-  one parser, no reliance on subject text.*
+- The line lives in a file uploaded under the chain name `ci-auftrag` for
+  `ci-runner`. There is no subject: `kennung` is a token like any other
+  (`kennung=<k>`), chosen by the sender (`<sha7>` or `<sha7>-2` for a second
+  run). It must not belong to a job that is still held; a duplicate is
+  refused.
 - `voll=ja` asks for a full run (`BELEG_VOLL=1`); absent or `voll=nein` means
-  no. *proposal: a `key=value` token like every other field, instead of a bare
-  word.*
+  no.
 - `datei`, `nr`, `groesse`, `sha256` describe the uploaded bundle (see below).
   The runner fetches by `nr`, requires the fetched file's name to equal
   `datei`, and checks size and sha256 before unpacking.
 
-**Answers** (from `ci-runner` to the sender, one line, `key=value`):
+**Answers** (from `ci-runner` to the sender, by post, one line of
+`key=value`):
 
 - terminal state — subject `CI <kennung>: rc=<n>` / `CI <kennung>: abgebrochen`
   / `CI <kennung>: gescheitert: <grund>`, line
@@ -93,10 +109,10 @@ the answer is `CI abgelehnt: <grund>` (no id exists). Field order is free.
 
 Numbers are decimal without separators; seconds are whole seconds.
 
-**A knock is acknowledged only when the job is on disk.** The gateway retries
-a message that was not acknowledged; an acknowledgement before the job is
-recorded would turn a crash into a lost job — the same rule the doorbell
-follows, with the job record in place of the turn.
+**A polled order is marked seen only when the job is on disk.** A crash
+between reading the file and recording the job must leave the order
+unprocessed, not lost: the last processed `nr` is written after the job record,
+never before.
 
 ### The bundle does not travel inside a message
 
@@ -105,21 +121,21 @@ base64, while measured job bundles run 8–17 MB. The bundle therefore goes
 through the gateway's **file path** (`/gross`, same gateway, same participant
 token, HTTP body, up to 64 MiB):
 
-- the sender uploads the bundle to the gateway for the runner as recipient
-  (`gross.sh senden <bundle> ci-runner --name <kette> --keine-nachricht`) —
-  the automatic file notice is suppressed because the `ci_starten` message is
-  the single job message: one job, one message;
+- the sender uploads the bundle for the runner as recipient under any chain
+  name (`gross.sh senden <bundle> ci-runner --name <kette> --keine-nachricht`
+  — the automatic file notice is meaningless for a send-only participant; the
+  order file is the single job message: one job, one message);
 - the gateway keeps the bytes as they are, never unpacks;
-- the runner fetches the file by name or number with its own token
-  (`gross.sh holen <name>`), verifies size and sha256 and unpacks it itself;
+- the runner fetches the file by number with its own token, verifies size and
+  sha256 and unpacks it itself;
 - the file path is reachable only for sender and recipient (403 for anyone
   else, 401 without a token), only over the tunnel (Tailscale/WireGuard; LAN
   sources get 403), and the gateway removes old files after a TTL (default
   7 days).
 
 The file reference (name, number, size, sha256) travels in the `ci_starten`
-request. A bundle that is missing, larger than the limit, or whose sha256 does
-not match is refused before anything is unpacked.
+line of the order file. A bundle that is missing, larger than the limit, or
+whose sha256 does not match is refused before anything is unpacked.
 
 Execution is fixed and has no parameters beyond the commit: unpack the bundle,
 check out `sha`, run `sh ci/beleg_abschluss.sh <sha>` **unchanged**. Whether to
@@ -175,18 +191,18 @@ werkzeuge}`; `kerne` is an integer, `root`/`shizuku` accept `ja`/`nein` or
 `true`/`false`, `werkzeuge` is a JSON object. A missing value becomes `null`,
 never a default.
 
-**Wire.** The message gateway is the only wire. The runner registers its own
-address with the gateway (`klingel_wach`), accepts the gateway's knock, and
-answers by post with its own token. No second protocol, no separate port: the
-gateway's authentication, its name-from-token rule and its delivery retries
-apply to the runner exactly as to every other participant.
+**Wire.** The message gateway is the only wire. The runner is a **send-only
+participant**: it polls the order file through the gateway's file path and
+answers by post with its own token. No second protocol, no separate port, no
+doorbell: the gateway's authentication, its name-from-token rule and its
+refusal of post to a send-only participant apply to the runner exactly as to
+every other participant.
 
 The runner is a **normal participant** at the message gateway, not an anonymous
-service: it has its own name and token, signs in like every other participant
-(`klingel_wach`), and its results arrive from that name. That makes the origin
-of a proof a fact the gateway enforces rather than a sentence in a document.
-There is no `fremd` identity anywhere — not in the gateway, not in the proof,
-not in `CI_ART`.
+service: it has its own name and token, and its results arrive from that name.
+That makes the origin of a proof a fact the gateway enforces rather than a
+sentence in a document. There is no `fremd` identity anywhere — not in the
+gateway, not in the proof, not in `CI_ART`.
 
 `CI_ROOT` and `CI_SHIZUKU` are measured per job, not announced by the runner:
 a device test that ran without the privilege it assumed must not look like one
