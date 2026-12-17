@@ -50,6 +50,9 @@ set -u
 SHA="${1:?sha}"
 VOLL="${2:-0}"
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# TMPDIR im Gast ist /tmp (Bind auf jobdir/tmp); der Hostwert der App zeigt
+# auf einen Pfad, den es im Gast nicht gibt (mktemp scheitert sonst).
+export TMPDIR=/tmp TMP=/tmp TEMP=/tmp
 cd /job/work || exit 2
 
 echo "== git clone bundle"
@@ -83,8 +86,10 @@ PY
 )"
 # woa-l Runner-Modus (s25, 15:44): Beleg neben den Klon, Einspielen nur mit
 # Arbeits-Token des Auftraggebers.
-export BELEG_DATEI=/job/beleg.json
-export BELEG_LOGS=/job
+# Nur INLINE fuer den Beleg-Aufruf gesetzt (env ...), nicht exportiert:
+# so erben Tests des Repos diese Runner-Werte nicht (Befund: ci/tests
+# test_runner_schreibt_neben_den_klon erbte BELEG_DATEI aus der Umgebung).
+RUNNER_UMG="BELEG_DATEI=/job/beleg.json BELEG_LOGS=/job"
 if [ -s /job/arbeits.age ] && [ -r /run/age.key ]; then
 	age -d -i /run/age.key /job/arbeits.age > /job/briefkasten.token 2>/dev/null || {
 		echo "age-Entschluesselung des Arbeits-Tokens gescheitert"; exit 2; }
@@ -96,9 +101,7 @@ MINIS_INSTANZ=${CI_AUFTRAGGEBER:-}
 EOF
 	chmod 600 /job/briefkasten.conf
 	mkdir -p /job/skills
-	export RUNNER_EINSPIELEN=ja
-	export BRIEFKASTEN_KONFIG=/job/briefkasten.conf
-	export SKILLABGLEICH_SKILLS=/job/skills
+	RUNNER_UMG="$RUNNER_UMG RUNNER_EINSPIELEN=ja BRIEFKASTEN_KONFIG=/job/briefkasten.conf SKILLABGLEICH_SKILLS=/job/skills"
 	echo "== Einspielen aktiv (Arbeits-Token entschluesselt, Konf temp)"
 fi
 echo "== Beleg: sh ci/beleg_abschluss.sh $SHA"
@@ -106,7 +109,7 @@ if [ ! -f ci/beleg_abschluss.sh ]; then
 	echo "ci/beleg_abschluss.sh fehlt im Bundle"
 	exit 2
 fi
-sh ci/beleg_abschluss.sh "$SHA"
+env $RUNNER_UMG sh ci/beleg_abschluss.sh "$SHA"
 rc=$?
 echo "== beleg_abschluss rc=$rc"
 exit $rc

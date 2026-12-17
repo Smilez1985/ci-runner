@@ -661,49 +661,37 @@ public class RunnerService extends Service {
     }
 
     /** Kill the whole process tree under the job process: proot and the guest
-     *  children outlive the shell when only the shell is killed. */
-    private static void prozessbaumBeenden(Process p) {
-        int wurzel;
-        try {
-            wurzel = (int) Process.class.getMethod("pid").invoke(p);
-        } catch (Exception e) {
-            return;
-        }
-        java.util.List<Integer> pidListe = new java.util.ArrayList<>();
+     *  children outlive the shell when only the shell is killed. Looks for the
+     *  runner's own job processes by owner and command line (reflection on
+     *  Process.pid() is not reliable on Android). */
+    private void prozessbaumBeenden(Process p) {
+        if (p != null) p.destroyForcibly();
+        int meinUid = android.os.Process.myUid();
+        int meinPid = android.os.Process.myPid();
         File[] procs = new File("/proc").listFiles();
-        if (procs != null) {
-            for (File d : procs) {
-                if (!d.getName().matches("[0-9]+")) continue;
-                int pid = Integer.parseInt(d.getName());
-                int ppid = ppidVon(pid);
-                if (ppid == wurzel || pid == wurzel) pidListe.add(pid);
-            }
-            // descendants of descendants (proot's grandchildren)
-            for (int r = 0; r < 4; r++) {
-                boolean mehr = false;
-                for (File d : procs) {
-                    if (!d.getName().matches("[0-9]+")) continue;
-                    int pid = Integer.parseInt(d.getName());
-                    if (pidListe.contains(pid)) continue;
-                    if (pidListe.contains(ppidVon(pid))) { pidListe.add(pid); mehr = true; }
+        if (procs == null) return;
+        for (File d : procs) {
+            String n = d.getName();
+            if (!n.matches("[0-9]+")) continue;
+            int pid = Integer.parseInt(n);
+            if (pid == meinPid) continue;
+            try {
+                String status = new String(RunnerConfig.liesAlles(new File(d, "status")), StandardCharsets.UTF_8);
+                int uid = -1;
+                for (String z : status.split("\n")) {
+                    if (z.startsWith("Uid:")) {
+                        uid = Integer.parseInt(z.substring(4).trim().split("\\s+")[0]);
+                        break;
+                    }
                 }
-                if (!mehr) break;
+                if (uid != meinUid) continue;
+                String cmd = new String(RunnerConfig.liesAlles(new File(d, "cmdline")), StandardCharsets.UTF_8).replace('\0', ' ');
+                if (cmd.contains("/job/") || cmd.contains("/job ") || cmd.contains("ci-runner/rootfs")
+                        || cmd.contains("ci_lauf.py") || cmd.contains("einzellauf.py")) {
+                    android.os.Process.sendSignal(pid, 9);
+                }
+            } catch (Exception ignored) {
             }
-        }
-        for (int pid : pidListe) {
-            try { android.os.Process.sendSignal(pid, 9); } catch (Exception ignored) { }
-        }
-    }
-
-    private static int ppidVon(int pid) {
-        try {
-            String s = new String(RunnerConfig.liesAlles(new File("/proc/" + pid + "/stat")), StandardCharsets.UTF_8);
-            int i = s.lastIndexOf(')');
-            if (i < 0) return -1;
-            String[] rest = s.substring(i + 2).split(" ");
-            return Integer.parseInt(rest[1]);
-        } catch (Exception e) {
-            return -1;
         }
     }
 
