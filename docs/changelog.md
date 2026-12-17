@@ -5,6 +5,17 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Versioned tool store and per-test PATH (17.12.).** Tools are not taken
+  from the userland but from a versioned store (`<runtime>/tools/<name>/
+  <version>/bin`), filled from the versions the tests declare in
+  `werkzeuge.txt` (`name==version`) and from the global pins
+  (`tools/pins.txt`: ruff 0.16.10, shellcheck 0.11.0, actionlint 1.7.12,
+  ty 1.1.0; the declared test tools: age 1.2.1, bash 5.2.37, curl 8.14.1,
+  git 2.47.3 — the versions the caller runs, from its Alpine 3.21 packages
+  and PyPI wheels). The executor builds the PATH per run from exactly those
+  version directories; a declared version that is missing aborts the run with
+  `Werkzeug fehlt: <name>==<version>`.
+
 - **Privileged exec: host-side su bridge (17.12.).** `su` is denied inside
   PRoot, so the guest's `android-shizuku-cli` shim does not run su itself:
   it writes the command to `<jobdir>/su.req`, the job script's host-side

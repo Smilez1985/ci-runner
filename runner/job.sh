@@ -65,6 +65,35 @@ echo "== HEAD $(git rev-parse HEAD)"
 if [ -d /job/hist ]; then
 	ln -sfn /job/hist/beleg-cache /job/work/repo/beleg-cache
 fi
+# Tools are declared per test (werkzeuge.txt: name==version) plus the global
+# pins (tools/pins.txt). The PATH is built from exactly these versions out of
+# the versioned tool store (/job/tools/<name>/<version>/bin) -- not from the
+# userland. A declared version that is missing aborts the run with its name.
+if [ -d /job/tools ]; then
+	TP=""
+	if [ -f /job/tools/pins.txt ]; then
+		while IFS= read -r zeile; do
+			case "$zeile" in ''|'#'*) continue ;; esac
+			n="${zeile%%==*}"; v="${zeile#*==}"
+			d="/job/tools/$n/$v/bin"
+			[ -x "$d/$n" ] || { echo "Werkzeug fehlt: $n==$v (globaler Pin)"; exit 3; }
+			TP="$d:$TP"
+		done < /job/tools/pins.txt
+	fi
+	for w in $(find . -name werkzeuge.txt -not -path './.git/*' | sort); do
+		while IFS= read -r zeile; do
+			case "$zeile" in ''|'#'*) continue ;; esac
+			zeile="${zeile%%#*}"; zeile="$(printf '%s' "$zeile" | tr -d ' \t\r')"
+			[ -n "$zeile" ] || continue
+			n="${zeile%%==*}"; v="${zeile#*==}"
+			d="/job/tools/$n/$v/bin"
+			[ -x "$d/$n" ] || { echo "Werkzeug fehlt: $n==$v ($w)"; exit 3; }
+			case ":$TP:" in *":$d:"*) ;; *) TP="$d:$TP" ;; esac
+		done < "$w"
+	done
+	[ -n "$TP" ] && export PATH="$TP:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	echo "== Werkzeuge: $TP"
+fi
 
 if [ "$VOLL" = "1" ]; then
 	export BELEG_VOLL=1
@@ -194,6 +223,7 @@ SUBRIDGE=$!
 	-b "$JOBDIR:/job" \
 	-b "$JOBDIR/shared:$S" \
 	-b "$JOBDIR/tmp:/tmp" \
+	-b "$C/tools:/job/tools" \
 	$SYSBIND \
 	$HISTBIND \
 	$AGEBIND \
