@@ -76,6 +76,26 @@ for n, b in (("git", ["git", "--version"]), ("python3", ["python3", "--version"]
 print(json.dumps(w))
 PY
 )"
+# woa-l Runner-Modus (s25, 15:44): Beleg neben den Klon, Einspielen nur mit
+# Arbeits-Token des Auftraggebers.
+export BELEG_DATEI=/job/beleg.json
+export BELEG_LOGS=/job
+if [ -s /job/arbeits.age ] && [ -r /run/age.key ]; then
+	age -d -i /run/age.key /job/arbeits.age > /job/briefkasten.token 2>/dev/null || {
+		echo "age-Entschluesselung des Arbeits-Tokens gescheitert"; exit 2; }
+	chmod 600 /job/briefkasten.token
+	cat > /job/briefkasten.conf <<EOF
+BRIEFKASTEN_URLS="${CI_GATEWAY_URLS:-}"
+BRIEFKASTEN_TOKEN_DATEI=/job/briefkasten.token
+MINIS_INSTANZ=${CI_AUFTRAGGEBER:-}
+EOF
+	chmod 600 /job/briefkasten.conf
+	mkdir -p /job/skills
+	export RUNNER_EINSPIELEN=ja
+	export BRIEFKASTEN_KONFIG=/job/briefkasten.conf
+	export SKILLABGLEICH_SKILLS=/job/skills
+	echo "== Einspielen aktiv (Arbeits-Token entschluesselt, Konf temp)"
+fi
 echo "== Beleg: sh ci/beleg_abschluss.sh $SHA"
 if [ ! -f ci/beleg_abschluss.sh ]; then
 	echo "ci/beleg_abschluss.sh fehlt im Bundle"
@@ -92,12 +112,16 @@ INNER="$INNER"
 chmod 755 "$INNER"
 
 # Run the proof inside the userland. /job -> jobdir, /var/minis -> jobdir/var-minis,
-# /tmp -> jobdir/tmp.
+# /tmp -> jobdir/tmp. The runner's age key is bound read-only when the app
+# names it (CI_AGE_KEY); without a key no arbeits.age is decrypted.
+AGEBIND=""
+[ -n "${CI_AGE_KEY:-}" ] && [ -r "$CI_AGE_KEY" ] && AGEBIND="-b $CI_AGE_KEY:/run/age.key"
 "$C/bin/proot" -0 -r "$C/rootfs" \
 	-b /proc -b /dev -b /sys \
 	-b "$JOBDIR:/job" \
 	-b "$JOBDIR/var-minis:/var/minis" \
 	-b "$JOBDIR/tmp:/tmp" \
+	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
 
@@ -111,4 +135,6 @@ if [ ! -s "$JOBDIR/beleg.json" ]; then
 		fi
 	done
 fi
+# Das Arbeits-Token war nur fuer diesen Lauf da: Temp-Konf und Token weg.
+rm -f "$JOBDIR/briefkasten.token" "$JOBDIR/arbeits.age" "$JOBDIR/briefkasten.conf" 2>/dev/null || true
 exit $rc

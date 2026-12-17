@@ -575,6 +575,9 @@ public class RunnerService extends Service {
             if (a.seit != null && !a.seit.isEmpty()) env.put("BELEG_SEIT", a.seit);
             File arbeits = new File(jobdir, "arbeits.age");
             if (arbeits.isFile()) env.put("CI_ARBEITS_AGE", arbeits.getAbsolutePath());
+            File ageKey = new File(getFilesDir(), "age.key");
+            if (ageKey.isFile()) env.put("CI_AGE_KEY", ageKey.getAbsolutePath());
+            env.put("CI_GATEWAY_URLS", String.join(" ", cfg.urls));
 
             Process p = pb.start();
             laufenderProzess = p;
