@@ -5,6 +5,18 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **First code: the runner service exists (17.12.).** Android foreground
+  service on boot (`RunnerService`, `BootReceiver`), config in the app's
+  files dir (URLs, token, chain, positive list, executor, limit), poll of
+  the `ci-auftrag` chain every 15 s, order-line parser (unknown fields
+  refused), bundle download with size/sha256 check, job directory and state
+  file, result post through `briefkasten_senden`, proof upload as
+  `<kennung>-beleg.json`. Without a configured executor a job is answered
+  `CI <kennung>: gescheitert: kein Executor konfiguriert`. First run on
+  pi500: service polls over a WireGuard tunnel to the gateway
+  with the send-only participant token — `/gross` answers 404 "keine solche
+  Datei" (allowed, no order yet).
+
 - **Send-only participant: no LLM, no doorbell (user decision, 17.12.).**
   The runner never receives post: the gateway registers it on the send-only
   line (`ci-runner <sha256> senden`), refuses `klingel_wach`, reading and any
