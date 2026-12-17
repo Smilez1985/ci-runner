@@ -1,0 +1,15 @@
+# ci-runner configuration - copy to <app files dir>/config.properties at install time.
+# Placeholders only; every installation fills in its own values.
+urls=<gateway base url> [<second gateway url>]
+instanz=<participant name>
+kette=ci-auftrag
+poll_sekunden=15
+erlaubt=<caller name>
+rechner=<host label>
+executor=<runtime dir>/job.sh
+runtime_dir=<runtime dir>
+guest_shared=<guest shared directory path>
+frist_minuten=120
+max_jobs=1
+max_parallel=1
+min_ram_mb=1024

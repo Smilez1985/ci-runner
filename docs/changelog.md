@@ -38,14 +38,14 @@ what is different.
   throwaway checkout, checks out `<sha>`, runs `sh ci/beleg_abschluss.sh
   <sha>` inside the guest with `CI_ART`/`CI_INSTANZ`/… from the app and the
   measured `CI_ROOTFS`/`CI_ROOT`/`CI_SHIZUKU`/`CI_WERKZEUGE`, maps the guest's
-  `/var/minis` and `/tmp` to per-job directories, and collects the proof as
-  `beleg.json`. First full round through the real gateway (order file →
+  the caller's shared directory and `/tmp` to per-job directories, and
+  collects the proof as `beleg.json`. First full round through the real gateway (order file →
   poll → bundle → executor → post): `CI test1: rc=0` with
   `beleg=test1-beleg.json nr=8 …`.
-- **Finding for the caller side:** the current `ci/beleg_abschluss.sh` of the
-  main repository writes to an absolute `/var/minis/shared/woa-l/belege/…`
-  and ends with `ci/beleg_einspielen.sh` (publishing and installing through
-  the caller's skill tree and participant token). Neither exists in a runner
+- **Finding for the caller side:** the earlier `ci/beleg_abschluss.sh` of the
+  main repository wrote to an absolute path under the caller's shared
+  directory and ended with `ci/beleg_einspielen.sh` (publishing and installing
+  through the caller's skill tree and participant token). Neither exists in a runner
   userland, so the script needs a runner mode (or a proof-only path) before a
   real order of that repository can run here.
 

@@ -578,6 +578,8 @@ public class RunnerService extends Service {
             File ageKey = new File(getFilesDir(), "age.key");
             if (ageKey.isFile()) env.put("CI_AGE_KEY", ageKey.getAbsolutePath());
             env.put("CI_GATEWAY_URLS", String.join(" ", cfg.urls));
+            env.put("CI_RUNTIME_DIR", cfg.runtimeDir);
+            env.put("CI_GUEST_SHARED", cfg.guestShared);
 
             Process p = pb.start();
             laufenderProzess = p;

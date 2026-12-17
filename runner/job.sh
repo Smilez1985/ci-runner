@@ -8,10 +8,12 @@
 # runs the repository's own proof script unchanged (`sh ci/beleg_abschluss.sh
 # <sha>`), and leaves the proof JSON as <jobdir>/beleg.json.
 #
-# The userland: /data/local/tmp/ci-runner/rootfs (Alpine, aarch64) with the
-# proot binary in /data/local/tmp/ci-runner/bin. Per job: <jobdir>/work is
-# the checkout, <jobdir>/var-minis is the guest's /var/minis, <jobdir>/tmp
-# the guest's /tmp. Nothing from one job is visible to the next.
+# The userland lives under the runner's runtime directory (CI_RUNTIME_DIR,
+# configured per installation): <runtime>/rootfs is the Alpine aarch64 rootfs
+# and <runtime>/bin holds the proot binary. Per job: <jobdir>/work is the
+# checkout, <jobdir>/shared is bound to the guest's shared directory
+# (CI_GUEST_SHARED), <jobdir>/tmp is the guest's /tmp. Nothing from one job
+# is visible to the next.
 #
 # Exit code = the proof script's exit code (124 = time limit hit is enforced
 # by the app, which kills this process).
@@ -22,14 +24,17 @@ KENNUNG="${2:?kennung}"
 SHA="${3:?sha}"
 VOLL="${4:-0}"
 
-C=/data/local/tmp/ci-runner
+C="${CI_RUNTIME_DIR:-}"
+[ -n "$C" ] || { echo "job: CI_RUNTIME_DIR nicht gesetzt (Konfiguration: runtime_dir)" >&2; exit 2; }
+S="${CI_GUEST_SHARED:-}"
+[ -n "$S" ] || { echo "job: CI_GUEST_SHARED nicht gesetzt (Konfiguration: guest_shared)" >&2; exit 2; }
 export LD_LIBRARY_PATH="$C/bin"
 export PROOT_LOADER="$C/bin/proot-loader"
 export PROOT_TMP_DIR="$C/tmp"
 export TMPDIR="$C/tmp"
 export PROOT_NO_SECCOMP=1
 
-mkdir -p "$JOBDIR/work" "$JOBDIR/var-minis" "$JOBDIR/tmp" || {
+mkdir -p "$JOBDIR/work" "$JOBDIR/shared" "$JOBDIR/tmp" || {
 	echo "job: Arbeitsverzeichnis nicht anlegbar: $JOBDIR" >&2
 	exit 2
 }
@@ -111,25 +116,27 @@ INNEN
 INNER="$INNER"
 chmod 755 "$INNER"
 
-# Run the proof inside the userland. /job -> jobdir, /var/minis -> jobdir/var-minis,
-# /tmp -> jobdir/tmp. The runner's age key is bound read-only when the app
-# names it (CI_AGE_KEY); without a key no arbeits.age is decrypted.
+# Run the proof inside the userland. /job -> jobdir, the guest's shared
+# directory -> jobdir/shared, /tmp -> jobdir/tmp. The runner's age key is
+# bound read-only when the app names it (CI_AGE_KEY); without a key no
+# arbeits.age is decrypted.
 AGEBIND=""
 [ -n "${CI_AGE_KEY:-}" ] && [ -r "$CI_AGE_KEY" ] && AGEBIND="-b $CI_AGE_KEY:/run/age.key"
 "$C/bin/proot" -0 -r "$C/rootfs" \
 	-b /proc -b /dev -b /sys \
 	-b "$JOBDIR:/job" \
-	-b "$JOBDIR/var-minis:/var/minis" \
+	-b "$JOBDIR/shared:$S" \
 	-b "$JOBDIR/tmp:/tmp" \
 	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
 
 # The proof JSON: the app reads <jobdir>/beleg.json. The caller's script may
-# write it directly there (guest /job/beleg.json) or under /var/minis.
+# write it directly there (guest /job/beleg.json) or under the guest's
+# shared directory (mapped to <jobdir>/shared).
 if [ ! -s "$JOBDIR/beleg.json" ]; then
-	for f in "$JOBDIR"/var-minis/shared/woa-l/belege/"$SHA".json \
-	         "$JOBDIR"/var-minis/belege/"$SHA".json; do
+	for f in "$JOBDIR"/shared/shared/woa-l/belege/"$SHA".json \
+	         "$JOBDIR"/shared/belege/"$SHA".json; do
 		if [ -s "$f" ]; then
 			cp "$f" "$JOBDIR/beleg.json" 2>/dev/null && break
 		fi

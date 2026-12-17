@@ -28,6 +28,8 @@ public final class RunnerConfig {
     public int pollSekunden = 15;
     public final List<String> erlaubt = new ArrayList<>();
     public String executor = "";
+    public String runtimeDir = "";
+    public String guestShared = "";
     public String rechner = "";
     public String token = "";
     public int fristMinuten = 120;
@@ -57,6 +59,8 @@ public final class RunnerConfig {
             if (!n.isEmpty()) c.erlaubt.add(n);
         }
         c.executor = p.getProperty("executor", "").trim();
+        c.runtimeDir = p.getProperty("runtime_dir", "").trim();
+        c.guestShared = p.getProperty("guest_shared", "").trim();
         c.rechner = p.getProperty("rechner", "").trim();
         try {
             c.fristMinuten = Integer.parseInt(p.getProperty("frist_minuten", "120").trim());
