@@ -30,9 +30,11 @@ public final class RunnerConfig {
     public String executor = "";
     public String runtimeDir = "";
     public String guestShared = "";
+    public String historyDir = "";
     public String rechner = "";
     public String token = "";
-    public int fristMinuten = 120;
+    public int fristMinuten = 0;
+    public int stillstandMinuten = 30;
     public int maxJobs = 1;
     public int maxParallel = 1;
     public int minRamMb = 1024;
@@ -61,11 +63,17 @@ public final class RunnerConfig {
         c.executor = p.getProperty("executor", "").trim();
         c.runtimeDir = p.getProperty("runtime_dir", "").trim();
         c.guestShared = p.getProperty("guest_shared", "").trim();
+        c.historyDir = p.getProperty("history_dir", "").trim();
         c.rechner = p.getProperty("rechner", "").trim();
         try {
-            c.fristMinuten = Integer.parseInt(p.getProperty("frist_minuten", "120").trim());
+            c.fristMinuten = Integer.parseInt(p.getProperty("frist_minuten", "0").trim());
         } catch (NumberFormatException e) {
-            c.fristMinuten = 120;
+            c.fristMinuten = 0;
+        }
+        try {
+            c.stillstandMinuten = Integer.parseInt(p.getProperty("stillstand_minuten", "30").trim());
+        } catch (NumberFormatException e) {
+            c.stillstandMinuten = 30;
         }
         try {
             c.maxJobs = Integer.parseInt(p.getProperty("max_jobs", "1").trim());

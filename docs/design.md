@@ -53,7 +53,7 @@ serves MCP over HTTP on **port 8916** and the callers speak the tools over it.
 
 | Tool | Input | Answer |
 |---|---|---|
-| `ci_starten` | `sha` (40hex), `nr`, optional `kennung`, `voll`, `seit`, `datei`/`groesse`/`sha256`, `arbeits_token_age` | `kennung`, `zustand` (`genommen`/`wartet`), `platz` |
+| `ci_starten` | `sha` (40hex), `nr`, optional `kennung`, `voll`, `seit`, `repo`, `datei`/`groesse`/`sha256`, `arbeits_token_age` | `kennung`, `zustand` (`genommen`/`wartet`), `platz` |
 | `ci_stand` | `kennung` | `zustand`, `schritt`, `sekunden`, `letzte_zeile`, `platz` |
 | `ci_ergebnis` | `kennung` | `zustand`, `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
 | `ci_abbrechen` | `kennung` | `zustand` |
@@ -61,7 +61,8 @@ serves MCP over HTTP on **port 8916** and the callers speak the tools over it.
 | `ci_frage` | `frage`, optional `kennung` | `antwort` (from stored state and log; no LLM) |
 
 - `kennung` defaults to `sha[0:7]`; it must not belong to a held job.
-- `seit` (40hex) becomes `BELEG_SEIT`; `voll` becomes `BELEG_VOLL=1`.
+- `seit` (40hex) becomes `BELEG_SEIT`; `voll` becomes `BELEG_VOLL=1`; `repo` names
+  the persistent history of this repository (default `default`).
 - A caller may have one job at a time. Another job waits in a FIFO queue
   (`zustand=wartet`, `platz`); `ci_kapazitaet` measures free RAM before it
   answers whether the next parallel job fits.
@@ -256,12 +257,31 @@ night, and nobody learned it from the runner.
 
 | Limit | Value | Why |
 |---|---|---|
-| Wall clock per job | 120 minutes by default, configurable, cancellable | a hung job must not hold the device overnight |
+| Stall guard (no wall clock) | no CPU time in the process tree and no log growth for 30 minutes by default (configurable), then `gescheitert: Stillstand` | a long run must not be killed for being long — 121 minutes is a legitimate run; only a stalled one is stopped |
 | Bundle size | 64 MiB per file | the gateway's file path caps a file at 64 MiB; measured job bundles run 8–17 MB. A bigger bundle is refused with 413 by the gateway and named as the reason by the runner |
 | Concurrent jobs | 1 by default; 2 allowed | 4 cores: measured, one comfortable, two tight |
 | Disk | job directory under a bounded quota; old jobs cleaned on start | a leak of 100 MB job trees fills a phone over weeks |
 
-A job over its limit is stopped with a named reason; it is not silently killed.
+A job over a limit is stopped with a named reason; it is not silently killed.
+
+## 5a. History per repository
+
+A proof expires (7 days) and the mutation cache is what makes a short run
+possible; both live in the **history of the repository** and outlive a single
+job. Every job gets a fresh checkout and fresh `/tmp`, but the caller's shared
+directory view and the proof cache are mapped to a persistent per-repo store
+on the runner (configuration: history directory; the job names its `repo`):
+
+- proofs: `history/<repo>/belege/<sha>.json` — copied into the job's proof
+  directory before the run (the caller's script derives its selection from
+  the valid predecessor proofs there) and the new proof is copied back after;
+- mutation cache: the checkout's `beleg-cache` is a link into
+  `history/<repo>/beleg-cache`, so cached mutation results carry over from
+  job to job;
+- nothing else from a job survives: the clone is thrown away.
+
+Without that history `seit` would mean nothing and every run would be the
+first full run.
 
 ## 6. Security
 
@@ -292,7 +312,7 @@ A job over its limit is stopped with a named reason; it is not silently killed.
 | The bundle is corrupt or the sha is unknown | Refused before unpacking, with the reason |
 | Disk full | Job refused at receive; current job stopped with a named reason |
 | Two jobs at once | Second waits for a slot, or is refused if the queue is full — never both at once |
-| Timeout | Cancelled, rc recorded as timeout, directory cleaned |
+| Stall (no CPU time, no log growth) | Stopped with the named reason `Stillstand`; directory cleaned |
 
 ## 8. Deliberately undecided
 

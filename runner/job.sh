@@ -60,6 +60,11 @@ git clone -q /job/bundle.bin /job/work/repo 2>&1 || { echo "git clone gescheiter
 cd /job/work/repo || exit 2
 git checkout -q "$SHA" 2>&1 || { echo "checkout $SHA gescheitert"; exit 2; }
 echo "== HEAD $(git rev-parse HEAD)"
+# History per repository: the proof cache lives outside the throwaway
+# checkout and carries over from job to job.
+if [ -d /job/hist ]; then
+	ln -sfn /job/hist/beleg-cache /job/work/repo/beleg-cache
+fi
 
 if [ "$VOLL" = "1" ]; then
 	export BELEG_VOLL=1
@@ -139,6 +144,17 @@ SYSBIND=""
 for d in /system /system_ext /vendor /apex /product /linkerconfig; do
 	[ -e "$d" ] && SYSBIND="$SYSBIND -b $d:$d"
 done
+# History per repository (proofs + mutation cache), persistent across jobs.
+HISTBIND=""
+if [ -n "${CI_HISTORY_DIR:-}" ]; then
+	REPO="${CI_REPO:-default}"
+	HIST="$CI_HISTORY_DIR/$REPO"
+	mkdir -p "$HIST/belege" "$HIST/beleg-cache" 2>/dev/null
+	# predecessor proofs into the job's proof directory (the script derives
+	# its selection from the valid ones there); the new proof goes back after.
+	cp "$HIST"/belege/*.json "$JOBDIR/work/" 2>/dev/null
+	HISTBIND="-b $HIST:/job/hist"
+fi
 # Privileged-exec bridge: the guest's android-shizuku-cli shim writes a
 # command to <jobdir>/su.req; this host-side loop (app uid, OUTSIDE proot --
 # su inside proot is denied) runs 'su -c' and puts the answer back as
@@ -179,6 +195,7 @@ SUBRIDGE=$!
 	-b "$JOBDIR/shared:$S" \
 	-b "$JOBDIR/tmp:/tmp" \
 	$SYSBIND \
+	$HISTBIND \
 	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
@@ -200,6 +217,11 @@ if [ ! -s "$JOBDIR/beleg.json" ]; then
 			cp "$f" "$JOBDIR/beleg.json" 2>/dev/null && break
 		fi
 	done
+fi
+# The new proof goes into the repository's history (for the next selection).
+if [ -n "${CI_HISTORY_DIR:-}" ] && [ -s "$JOBDIR/beleg.json" ]; then
+	mkdir -p "$HIST/belege" 2>/dev/null
+	cp "$JOBDIR/beleg.json" "$HIST/belege/$SHA.json" 2>/dev/null
 fi
 # Das Arbeits-Token war nur fuer diesen Lauf da: Temp-Konf und Token weg.
 rm -f "$JOBDIR/briefkasten.token" "$JOBDIR/arbeits.age" "$JOBDIR/briefkasten.conf" 2>/dev/null || true

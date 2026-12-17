@@ -260,6 +260,9 @@ public class RunnerService extends Service {
         a.datei = args.optString("datei", "").trim();
         a.groesse = args.optLong("groesse", -1);
         a.sha256 = args.optString("sha256", "").trim().toLowerCase();
+        String repo = args.optString("repo", "default").trim();
+        if (!repo.matches("[A-Za-z0-9._-]{1,64}")) throw new IllegalArgumentException("repo unbrauchbar");
+        a.repo = repo;
         String arbeits = args.optString("arbeits_token_age", "").trim();
 
         File jobs = new File(getFilesDir(), "jobs");
@@ -586,19 +589,32 @@ public class RunnerService extends Service {
             env.put("CI_GATEWAY_URLS", String.join(" ", cfg.urls));
             env.put("CI_RUNTIME_DIR", cfg.runtimeDir);
             env.put("CI_GUEST_SHARED", cfg.guestShared);
+            env.put("CI_REPO", a.repo == null || a.repo.isEmpty() ? "default" : a.repo);
+            env.put("CI_HISTORY_DIR", cfg.historyDir.isEmpty()
+                    ? new File(getFilesDir(), "history").getAbsolutePath() : cfg.historyDir);
 
             Process p = pb.start();
             laufenderProzess = p;
             int rc;
-            long frist = cfg.fristMinuten * 60000L;
+            // No wall-clock deadline: a run that needs 121 minutes is a
+            // legitimate run. What is guarded is a stall (no CPU time in the
+            // job's process tree and no log growth for stillstandMinuten).
+            long letzterFortschritt = System.currentTimeMillis();
+            String letzteSignatur = fortschrittSignatur(jobdir);
+            long stillstandMs = Math.max(1, cfg.stillstandMinuten) * 60000L;
             while (true) {
                 if (abbrechen) {
                     p.destroyForcibly();
                 }
                 if (p.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) break;
-                if (System.currentTimeMillis() - laufstart > frist) {
+                String sig = fortschrittSignatur(jobdir);
+                if (!sig.equals(letzteSignatur)) {
+                    letzteSignatur = sig;
+                    letzterFortschritt = System.currentTimeMillis();
+                } else if (System.currentTimeMillis() - letzterFortschritt > stillstandMs) {
+                    prozessbaumBeenden(p);
                     p.destroyForcibly();
-                    jobScheitern(a, "Zeitgrenze " + cfg.fristMinuten + " min ueberschritten");
+                    jobScheitern(a, "Stillstand: seit " + cfg.stillstandMinuten + " min kein Fortschritt");
                     return;
                 }
                 if (stopAsked) {
@@ -693,6 +709,53 @@ public class RunnerService extends Service {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    /** Progress signature of a running job: CPU ticks of the job's process
+     *  tree plus the bytes written to log.txt and the proof output files. */
+    private String fortschrittSignatur(File jobdir) {
+        long ticks = 0;
+        int meinUid = android.os.Process.myUid();
+        File[] procs = new File("/proc").listFiles();
+        if (procs != null) {
+            for (File d : procs) {
+                String n = d.getName();
+                if (!n.matches("[0-9]+")) continue;
+                try {
+                    String status = new String(RunnerConfig.liesAlles(new File(d, "status")), StandardCharsets.UTF_8);
+                    int uid = -1;
+                    for (String z : status.split("\n")) {
+                        if (z.startsWith("Uid:")) {
+                            uid = Integer.parseInt(z.substring(4).trim().split("\\s+")[0]);
+                            break;
+                        }
+                    }
+                    if (uid != meinUid) continue;
+                    String cmd = new String(RunnerConfig.liesAlles(new File(d, "cmdline")), StandardCharsets.UTF_8).replace('\0', ' ');
+                    if (!(cmd.contains("/job/") || cmd.contains("/job ") || cmd.contains("ci-runner/rootfs")
+                            || cmd.contains("ci_lauf.py") || cmd.contains("einzellauf.py") || cmd.contains("inner.sh"))) continue;
+                    String stat = new String(RunnerConfig.liesAlles(new File(d, "stat")), StandardCharsets.UTF_8);
+                    int i = stat.lastIndexOf(')');
+                    if (i > 0) {
+                        String[] rest = stat.substring(i + 2).split(" ");
+                        if (rest.length > 13) {
+                            ticks += Long.parseLong(rest[11]) + Long.parseLong(rest[12]);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        long bytes = 0;
+        File log = new File(jobdir, "log.txt");
+        if (log.isFile()) bytes += log.length();
+        File[] aus = jobdir.listFiles();
+        if (aus != null) {
+            for (File f : aus) {
+                if (f.getName().endsWith(".ausgabe")) bytes += f.length();
+            }
+        }
+        return ticks + ":" + bytes;
     }
 
     private static String letzteZeile(File log) {

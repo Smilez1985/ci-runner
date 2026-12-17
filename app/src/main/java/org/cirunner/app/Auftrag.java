@@ -21,6 +21,7 @@ public final class Auftrag {
     public String sha256 = "";
     public boolean voll = false;
     public String seit = "";
+    public String repo = "";
 
     private static Set<String> felder(String op) {
         Set<String> s = new HashSet<>();

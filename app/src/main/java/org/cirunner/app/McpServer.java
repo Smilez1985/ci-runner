@@ -265,6 +265,8 @@ public final class McpServer {
         prop(start, "kennung", "string", "job id ([A-Za-z0-9._-]{1,64}); default = sha[0:7]", false);
         prop(start, "voll", "boolean", "full run (BELEG_VOLL=1); default false", false);
         prop(start, "seit", "string", "40-hex commit for BELEG_SEIT (incremental selection)", false);
+        prop(start, "repo", "string",
+                "repository name for the persistent history (proofs + mutation cache); default: default", false);
         prop(start, "datei", "string", "expected bundle chain name (checked against /gross meta)", false);
         prop(start, "groesse", "integer", "expected bundle size in bytes", false);
         prop(start, "sha256", "string", "expected bundle sha256 (hex)", false);

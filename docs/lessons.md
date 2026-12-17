@@ -6,12 +6,22 @@ does not solve the same problem a second time. Source: woa-l's `docs/DESIGN.md`,
 `docs/ROADMAP.md` and `CHANGELOG.md` (German original; this is the distilled
 list). Each entry names what the caller found and what the runner does with it.
 
+## Why a runner at all — and where it sits
+
+- **The local run is the pre-check before commit and push; GitHub Actions
+  runs again afterwards.** For the caller, the order is: local proof in the
+  sandbox (green tests, red mutation counter-proofs) -> commit -> push ->
+  GitHub Actions. A crash of the local run must not take OpenMinis down with
+  it, so the runner is a **separate app in its own sandbox, decoupled from
+  OpenMinis**: when it crashes, OpenMinis keeps running. GitHub is therefore
+  NOT the pre-check — the runner is.
+- **The runner is autonomous: a script works its payloads, no LLM.** It needs
+  no doorbell, no pause, no watchdog and nobody reading or answering anything.
+
 ## What is a proof, and who decides
 
-- **A GitHub run is a pre-check, not the authority.** The device proof is the
-  authority; GitHub shows syntax, lint and the environment-free parts. The
-  runner is the device proof: it records `umgebung` as the origin of the
-  result, and never edits the proof JSON.
+- **The device proof is the authority**, and it records `umgebung` as the
+  origin of the result — never edited by the runner.
 - **Unknown is not green.** A status that cannot be determined (offline, no
   run for this sha, run still open) is not success. The runner's states say
   `unbekannt` rather than assuming a green result; a result belongs to the
@@ -20,9 +30,10 @@ list). Each entry names what the caller found and what the runner does with it.
   runner checks out the sha from the bundle into a fresh directory, so that
   condition is by construction.
 - **A proof expires (default 7 days)** — older is `VERALTET`, i.e. red. A
-  predecessor proof carries the selection (`seit`) for the next run. In the
-  runner's per-job `/var/minis` there is no predecessor history, so the caller
-  passes `seit` explicitly.
+  predecessor proof carries the selection (`seit`) for the next run. The
+  runner therefore keeps a **persistent history per project/repo** (proofs
+  and the mutation cache) across jobs — without it no cache can build up, no
+  short run can happen and `seit` would mean nothing.
 - **A partial proof is only allowed for skill-local changes** (`skills/<name>/…`);
   a shared file (`ci/`, `tools/`, `installer/`) forces a full run. The runner
   does not decide this — the proof script is the judge, and the runner reports
@@ -59,10 +70,16 @@ list). Each entry names what the caller found and what the runner does with it.
 - **A run per commit, not per branch**: a commit during a run invalidates the
   proof (up to an hour). The runner takes a `sha`, and the order names the
   commit, never a branch.
+- **No wall-clock deadline; loop protection instead.** A run that needs 121
+  minutes must not be killed at 120. What is guarded is a stall: no CPU time
+  of the process tree and no log growth for a configured window, then the job
+  is reported `gescheitert: Stillstand` — a long run is never cut for being
+  long.
 - **Liveness means PID *and* CPU time.** A hung process looks alive; a
   watchdog that only checks a PID reports a dead run as healthy and a healthy
-  run as dead. The runner keeps the job state on disk with step and timestamp
-  and kills the whole process tree on abort.
+  run as dead. The runner keeps the job state on disk with step and timestamp,
+  measures progress by CPU time and log growth, and kills the whole process
+  tree on abort.
 - **Cancelled is its own outcome**, not red and not green. The runner has
   `abgebrochen`.
 - **Every failure names its reason** — which check, which value. The runner's
@@ -91,4 +108,5 @@ list). Each entry names what the caller found and what the runner does with it.
   count for private ones) belongs to the caller's GitHub workflow, not to the
   runner.
 - The caller's doorbell, pause and watchdog machinery is device integration
-  the runner does not need (it is a send-only participant).
+  the runner does not need: no LLM runs here, nobody reads or answers, and
+  the app works its payloads on its own, script-driven.

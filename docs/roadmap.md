@@ -88,9 +88,15 @@ A number carries its source.
       Blocker: the proof script must learn to read them (a change on the caller
       side, not here).
 
-- [ ] **Limits are enforced, not documented**: 120 minutes per job and
-      cancellable, 64 MB bundle, one concurrent job by default (two allowed),
+- [ ] **Limits are enforced, not documented**: a stall guard instead of a
+      wall-clock deadline (no CPU time and no log growth for 30 minutes),
+      cancellable, 64 MiB bundle, one concurrent job by default (two allowed),
       a disk quota per job directory, old jobs cleaned on start.
+      Blocker: none.
+
+- [ ] **History per repository.** Goal: proofs and the mutation cache of a
+      repository persist across jobs on the runner (`history/<repo>/belege`,
+      `history/<repo>/beleg-cache`), so a short run and `seit` work.
       Blocker: none.
 
 - [ ] **No run ends without a message.**
