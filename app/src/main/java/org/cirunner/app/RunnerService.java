@@ -263,7 +263,8 @@ public class RunnerService extends Service {
         String repo = args.optString("repo", "default").trim();
         if (!repo.matches("[A-Za-z0-9._-]{1,64}")) throw new IllegalArgumentException("repo unbrauchbar");
         a.repo = repo;
-        String arbeits = args.optString("arbeits_token_age", "").trim();
+        // arbeits_token_age: accepted and ignored - the runner never publishes
+        // or installs (decision 18.12.); the caller does that from the proof.
 
         File jobs = new File(getFilesDir(), "jobs");
         if (!jobs.isDirectory() && !jobs.mkdirs()) throw new IOException("jobs-Verzeichnis nicht anlegbar");
@@ -279,9 +280,6 @@ public class RunnerService extends Service {
         }
         if (!jobdir.mkdirs()) throw new IOException("Job-Verzeichnis nicht anlegbar");
         schreibe(new File(jobdir, "auftrag.txt"), "ci_starten " + zeileVon(a) + "\n");
-        if (!arbeits.isEmpty()) {
-            schreibe(new File(jobdir, "arbeits.age"), arbeits + "\n");
-        }
         Map<String, String> st = new HashMap<>();
         st.put("kennung", a.kennung);
         st.put("von", von);
@@ -673,10 +671,6 @@ public class RunnerService extends Service {
             env.put("CI_BUNDLE", bundle.getAbsolutePath());
             env.put("CI_AUFTRAGGEBER", von == null ? "" : von);
             if (a.seit != null && !a.seit.isEmpty()) env.put("BELEG_SEIT", a.seit);
-            File arbeits = new File(jobdir, "arbeits.age");
-            if (arbeits.isFile()) env.put("CI_ARBEITS_AGE", arbeits.getAbsolutePath());
-            File ageKey = new File(getFilesDir(), "age.key");
-            if (ageKey.isFile()) env.put("CI_AGE_KEY", ageKey.getAbsolutePath());
             env.put("CI_GATEWAY_URLS", String.join(" ", cfg.urls));
             env.put("CI_RUNTIME_DIR", cfg.runtimeDir);
             env.put("CI_GUEST_SHARED", cfg.guestShared);

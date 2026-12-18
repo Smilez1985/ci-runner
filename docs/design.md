@@ -71,16 +71,22 @@ serves MCP over HTTP on **port 8916** and the callers speak the tools over it.
   `gescheitert: <grund>` (§4a). `ci_stand`/`ci_ergebnis` are the fallback for
   a run that dies silently.
 
-### The working token for publishing/installing
+### The runner never publishes; the caller fetches the proof and installs it
 
-The runner may run the publish/install step of a proof itself
-(`RUNNER_EINSPIELEN=ja`). For that the caller sends its own participant token
-as an age ciphertext in `arbeits_token_age` (X25519 recipient key of the
-runner; the private key is a file on the runner, 0600). The runner decrypts
-only for the job, writes a temporary `BRIEFKASTEN_KONFIG` (token file 0600,
-`BRIEFKASTEN_URLS`, `MINIS_INSTANZ=<caller>`) and `SKILLABGLEICH_SKILLS` in the
-job directory, deletes them after the job, and never writes the token to a
-log.
+Decision 18.12. (user): the runner runs the proof and posts its result line —
+nothing else. **Publishing and installing happen on the caller's side**: s25
+fetches the proof file from the gateway's file path (`gross.sh holen --nr <nr>`),
+checks sha256, reads `sha`/`gueltig`/`grund` from the JSON and runs the
+install as a pre-step of its doorbell before any LLM turn starts.
+
+- No working token reaches the runner: there is no age decryption in the job,
+  no temporary `BRIEFKASTEN_KONFIG`/`SKILLABGLEICH_SKILLS`, no
+  `RUNNER_EINSPIELEN`. The runner does not hold the caller's participant token
+  at any point.
+- `ci_starten` still accepts an `arbeits_token_age` field from older callers
+  and ignores it (the field is not an error).
+- The proof file is uploaded for every finished run — including `rc != 0` and
+  an invalid proof: its `grund` and `stufen_von` are what the caller needs.
 
 ### The old order channel (kept until the callers switch)
 

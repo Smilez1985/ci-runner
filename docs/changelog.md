@@ -5,6 +5,14 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **The runner publishes nothing (decision 18.12.).** The working-token path
+  is gone: no age decryption in the job, no temporary `BRIEFKASTEN_KONFIG` /
+  `SKILLABGLEICH_SKILLS`, no `RUNNER_EINSPIELEN`. `ci_starten` still accepts
+  `arbeits_token_age` and ignores it. The caller (s25) fetches the proof file
+  and runs the install as a pre-step of its doorbell. The proof file is
+  uploaded for every finished run, also when `rc != 0` or the proof is invalid
+  (`grund`/`stufen_von` are the point). Design §2 and the changelog updated.
+
 - **First real run reached the end (woa9, 3fbec28): rc=0, but the proof was
   not valid** — while it ran, the tool base was being re-ordered (user
   correction: standard lint tools latest in the userland; age/git/bash/curl
