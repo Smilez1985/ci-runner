@@ -31,8 +31,9 @@ S="${CI_GUEST_SHARED:-}"
 # Optional per-installation environment for the proof run (e.g. CI_TEST_FRIST,
 # CI_FRIST_TESTS): key=value lines, sourced into the job's environment.
 if [ -r "$C/extra.env" ]; then
+	set -a
 	. "$C/extra.env"
-	export CI_TEST_FRIST CI_FRIST_TESTS 2>/dev/null || true
+	set +a
 fi
 export LD_LIBRARY_PATH="$C/bin"
 export PROOT_LOADER="$C/bin/proot-loader"
