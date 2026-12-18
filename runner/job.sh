@@ -142,21 +142,40 @@ for n, b in (("git", ["git", "--version"]), ("python3", ["python3", "--version"]
 print(json.dumps(w))
 PY
 )"
-# woa-l Runner-Modus: Beleg neben den Klon. Der Runner VEROEFFENTLICHT NICHTS
-# (Nutzer-Entscheidung 18.12.): das Einspielen macht der Auftraggeber aus dem
-# Beleg heraus. Kein Arbeits-Token, keine Temp-Konf, kein RUNNER_EINSPIELEN.
-# BELEG_DATEI/BELEG_LOGS werden NICHT gesetzt: der Runner-Modus nimmt dann den
-# Vorgabepfad neben dem Klon (/job/work/beleg.json) -- und kein Test erbt einen
-# gesetzten Pfad aus der Umgebung (Befund: ci/tests test_runner_schreibt_neben_den_klon).
+# woa-l Runner-Modus (s25, 15:44): Beleg neben den Klon, Einspielen nur mit
+# Arbeits-Token des Auftraggebers.
+# Runner-Werte nur fuer den Beleg selbst. BELEG_DATEI/BELEG_LOGS werden NICHT
+# gesetzt: der Runner-Modus nimmt dann den Vorgabepfad neben dem Klon
+# (/job/work/beleg.json) -- und kein Test erbt einen gesetzten Pfad aus der
+# Umgebung (Befund: ci/tests test_runner_schreibt_neben_den_klon).
 # Die Tests laufen hier mit CI_TEST_PARALLEL=1: unter Last (3 Ordner parallel)
 # reisst der 30-s-Zeitrahmen einzelner Waeschter-Tests (gemessen 17.12.).
 export CI_TEST_PARALLEL=1
+RUNNER_UMG=""
+if [ -s /job/arbeits.age ] && [ -r /run/age.key ]; then
+	age -d -i /run/age.key /job/arbeits.age > /job/briefkasten.token 2>/dev/null || {
+		echo "age-Entschluesselung des Arbeits-Tokens gescheitert"; exit 2; }
+	chmod 600 /job/briefkasten.token
+	cat > /job/briefkasten.conf <<EOF
+BRIEFKASTEN_URLS="${CI_GATEWAY_URLS:-}"
+BRIEFKASTEN_TOKEN_DATEI=/job/briefkasten.token
+MINIS_INSTANZ=${CI_AUFTRAGGEBER:-}
+EOF
+	chmod 600 /job/briefkasten.conf
+	mkdir -p /job/skills
+	RUNNER_UMG="RUNNER_EINSPIELEN=ja BRIEFKASTEN_KONFIG=/job/briefkasten.conf SKILLABGLEICH_SKILLS=/job/skills"
+	echo "== Einspielen aktiv (Arbeits-Token entschluesselt, Konf temp)"
+fi
 echo "== Beleg: sh ci/beleg_abschluss.sh $SHA"
 if [ ! -f ci/beleg_abschluss.sh ]; then
 	echo "ci/beleg_abschluss.sh fehlt im Bundle"
 	exit 2
 fi
-sh ci/beleg_abschluss.sh "$SHA"
+if [ -n "$RUNNER_UMG" ]; then
+	env $RUNNER_UMG sh ci/beleg_abschluss.sh "$SHA"
+else
+	sh ci/beleg_abschluss.sh "$SHA"
+fi
 rc=$?
 echo "== beleg_abschluss rc=$rc"
 exit $rc
@@ -167,7 +186,11 @@ INNER="$INNER"
 chmod 755 "$INNER"
 
 # Run the proof inside the userland. /job -> jobdir, the guest's shared
-# directory -> jobdir/shared, /tmp -> jobdir/tmp.
+# directory -> jobdir/shared, /tmp -> jobdir/tmp. The runner's age key is
+# bound read-only when the app names it (CI_AGE_KEY); without a key no
+# arbeits.age is decrypted.
+AGEBIND=""
+[ -n "${CI_AGE_KEY:-}" ] && [ -r "$CI_AGE_KEY" ] && AGEBIND="-b $CI_AGE_KEY:/run/age.key"
 # Android's own filesystem for privileged commands (su / Shizuku shim in the
 # userland needs the linker and libs). Bound only when present.
 SYSBIND=""
@@ -227,6 +250,7 @@ SUBRIDGE=$!
 	-b "$C/tools:/job/tools" \
 	$SYSBIND \
 	$HISTBIND \
+	$AGEBIND \
 	-w /job /bin/sh /job/.inner.sh "$SHA" "$VOLL"
 rc=$?
 
@@ -253,7 +277,6 @@ if [ -n "${CI_HISTORY_DIR:-}" ] && [ -s "$JOBDIR/beleg.json" ]; then
 	mkdir -p "$HIST/belege" 2>/dev/null
 	cp "$JOBDIR/beleg.json" "$HIST/belege/$SHA.json" 2>/dev/null
 fi
-# Altlast eines frueheren Arbeits-Token-Wegs (ein Aufrufer schickt das Feld
-# evtl. noch): nicht verwendet, nur wegraeumen.
-rm -f "$JOBDIR/arbeits.age" 2>/dev/null || true
+# Das Arbeits-Token war nur fuer diesen Lauf da: Temp-Konf und Token weg.
+rm -f "$JOBDIR/briefkasten.token" "$JOBDIR/arbeits.age" "$JOBDIR/briefkasten.conf" 2>/dev/null || true
 exit $rc

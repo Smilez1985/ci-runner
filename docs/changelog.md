@@ -5,6 +5,14 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **The age working-token path is back, in addition to the caller's install
+  (user, 18./19.12.).** Default stays: the caller fetches the proof and
+  installs it. If the caller sends `arbeits_token_age`, the runner decrypts it
+  for that job only (age key on the runner, 0600), builds its temporary
+  `BRIEFKASTEN_KONFIG`/`SKILLABGLEICH_SKILLS` and sets `RUNNER_EINSPIELEN=ja`
+  — the earlier behaviour. No token is sent, no decrypt; files are deleted
+  after the job.
+
 - **The runner publishes nothing (decision 18.12.).** The working-token path
   is gone: no age decryption in the job, no temporary `BRIEFKASTEN_KONFIG` /
   `SKILLABGLEICH_SKILLS`, no `RUNNER_EINSPIELEN`. `ci_starten` still accepts
