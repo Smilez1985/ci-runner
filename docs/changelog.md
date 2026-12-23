@@ -5,6 +5,14 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Stable signing key (user, 23.12.).** Every GitHub Actions build used a
+  fresh Android debug key, so each new APK had a different signature and could
+  not be installed over the existing app (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
+  The repo now carries `signing/ci-runner.jks` (debug quality, not a secret);
+  `app/build.gradle.kts` signs the debug build with it (alias `cirunner`).
+  versionCode 2 / versionName 0.2.0. One-time: the previously installed APK
+  (old, lost key) must be uninstalled once — back up `files/` first.
+
 - **The tool store is a source, not a condition (user, 23.12.).** `job.sh`
   used to abort a job when a tool version named in a test folder's
   `werkzeuge.txt` (or a global pin) was missing from `/job/tools`. The runner
