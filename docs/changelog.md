@@ -5,6 +5,13 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **The tool store is a source, not a condition (user, 23.12.).** `job.sh`
+  used to abort a job when a tool version named in a test folder's
+  `werkzeuge.txt` (or a global pin) was missing from `/job/tools`. The runner
+  cannot hold every tool in every version; the test itself now ensures what it
+  needs (the caller's test runtime looks into the store, then apk/pip, and
+  fails by name). `job.sh` prints a notice and continues with the tools it has.
+
 - **Full logs as an archive in the result (user, 23.12.).** `ci_ergebnis` used
   to return only the last five lines (`protokoll_ende`) — useless when a
   proof run writes thousands of lines across several files. The runner now

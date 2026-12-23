@@ -100,8 +100,8 @@ if [ -d /job/tools ]; then
 			case "$zeile" in ''|'#'*) continue ;; esac
 			n="${zeile%%==*}"; v="${zeile#*==}"
 			d="/job/tools/$n/$v/bin"
-			[ -x "$d/$n" ] || { echo "Werkzeug fehlt: $n==$v (globaler Pin)"; exit 3; }
-			TP="$d:$TP"
+			if [ -x "$d/$n" ]; then TP="$d:$TP"
+			else echo "Werkzeug fehlt im Speicher: $n==$v (globaler Pin) -- der Test besorgt es selbst"; fi
 		done < /job/tools/pins.txt
 	fi
 	for w in $(find . -name werkzeuge.txt -not -path './.git/*' | sort); do
@@ -111,7 +111,10 @@ if [ -d /job/tools ]; then
 			[ -n "$zeile" ] || continue
 			n="${zeile%%==*}"; v="${zeile#*==}"
 			d="/job/tools/$n/$v/bin"
-			[ -x "$d/$n" ] || { echo "Werkzeug fehlt: $n==$v ($w)"; exit 3; }
+			if [ ! -x "$d/$n" ]; then
+				echo "Werkzeug fehlt im Speicher: $n==$v ($w) -- der Test besorgt es selbst"
+				continue
+			fi
 			case ":$TP:" in *":$d:"*) ;; *) TP="$d:$TP" ;; esac
 		done < "$w"
 	done

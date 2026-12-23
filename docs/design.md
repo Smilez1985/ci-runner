@@ -366,3 +366,13 @@ first full run.
 - **Token lifetime** — format and rotation are the gateway operator's
   (`ci-runner` has a participant token like any other participant). Where the
   token lives on the runner device is configuration.
+
+## Tool store and test dependencies (23.12.2026)
+
+The versioned tool store under `/job/tools/<name>/<version>/bin` is filled from
+what the tests declare (`werkzeuge.txt`) and the global pins, and `job.sh`
+prepends what exists to PATH. A declared version that is missing is **not** an
+abort any more: the runner cannot keep every tool in every version, and the
+test runtime of the caller (woa-l: `ci/testwerkzeuge.py`) ensures its own
+dependencies — PATH, then the store, then apk/pip — and fails by name when a
+tool is still missing. `job.sh` prints one notice per missing tool.
