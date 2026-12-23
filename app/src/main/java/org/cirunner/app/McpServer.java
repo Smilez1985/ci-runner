@@ -280,7 +280,9 @@ public final class McpServer {
         a.put(stand);
 
         JSONObject erg = schema("ci_ergebnis",
-                "Result of a job: rc, duration, the proof JSON object, end of the log.");
+                "Result of a job: rc, duration, the proof JSON object, the full logs as"
+                + " log.tgz (protokoll: datei, nr, groesse, sha256 — fetch with gross.sh holen --nr),"
+                + " and the last lines of the log.");
         prop(erg, "kennung", "string", "job id", true);
         a.put(erg);
 

@@ -55,7 +55,7 @@ serves MCP over HTTP on **port 8916** and the callers speak the tools over it.
 |---|---|---|
 | `ci_starten` | `sha` (40hex), `nr`, optional `kennung`, `voll`, `seit`, `repo`, `datei`/`groesse`/`sha256`, `arbeits_token_age` | `kennung`, `zustand` (`genommen`/`wartet`), `platz` |
 | `ci_stand` | `kennung` | `zustand`, `schritt`, `sekunden`, `letzte_zeile`, `platz` |
-| `ci_ergebnis` | `kennung` | `zustand`, `rc`, `dauer`, `beleg` (JSON object), `protokoll_ende` |
+| `ci_ergebnis` | `kennung` | `zustand`, `rc`, `dauer`, `beleg` (JSON object), `protokoll` (full logs as `log.tgz`: `datei`, `nr`, `groesse`, `sha256`), `protokoll_ende` |
 | `ci_abbrechen` | `kennung` | `zustand` |
 | `ci_kapazitaet` | — | `kerne`, `ram_frei`, `laufend`, `grenze`, `warteschlange`, `parallel_moeglich`, `grund` |
 | `ci_frage` | `frage`, optional `kennung` | `antwort` (from stored state and log; no LLM) |
@@ -93,6 +93,19 @@ and no install in the runner.
 
 - The proof file is uploaded for every finished run — including `rc != 0` and
   an invalid proof: its `grund` and `stufen_von` are what the caller needs.
+- **The full logs travel as an archive (23.12.2026).** `protokoll_ende` (the
+  last five lines) is not enough: a proof run writes several logs with
+  thousands of lines — `log.txt` (job output) and the proof's output files
+  (`work/*ausgabe*`). At the end of every job the runner packs them into
+  `log.tgz` (gzip + ustar tar), uploads it through the gateway's file path as
+  `<kennung>-log.tgz` and names it in the result line
+  (`log=<name> nr=<nr> groesse=<bytes> sha256=<hex>`); `ci_ergebnis` returns
+  the same under `protokoll` and uploads it on demand for a job that ended
+  before this version. The caller fetches it with
+  `gross.sh holen --nr <nr>` and checks sha256. Contents: `log.txt` and every
+  top-level file in `work/` whose name contains `ausgabe` or ends with
+  `.log` — not the checkout, not the bundle, not the proof JSON. A failed
+  upload does not invalidate the run; the result line says `log=NICHT_HOCHGELADEN(...)`.
 
 ### The old order channel (kept until the callers switch)
 

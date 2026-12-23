@@ -5,6 +5,16 @@ what is different.
 
 ## Unreleased — scaffold
 
+- **Full logs as an archive in the result (user, 23.12.).** `ci_ergebnis` used
+  to return only the last five lines (`protokoll_ende`) — useless when a
+  proof run writes thousands of lines across several files. The runner now
+  packs `log.txt` and the proof's `*ausgabe*` files into `log.tgz`, uploads it
+  through the gateway's file path as `<kennung>-log.tgz` at the end of every
+  job (also for `rc != 0` / `abgebrochen`) and names it in the result line
+  (`log=… nr=… groesse=… sha256=…`); `ci_ergebnis` returns it under
+  `protokoll` and uploads it on demand for older jobs. A failed upload names
+  itself and does not invalidate the run. Design §2 updated.
+
 - **The age working-token path is back, in addition to the caller's install
   (user, 18./19.12.).** Default stays: the caller fetches the proof and
   installs it. If the caller sends `arbeits_token_age`, the runner decrypts it

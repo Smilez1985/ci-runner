@@ -439,6 +439,40 @@ public class RunnerService extends Service {
             r.put("beleg", JSONObject.NULL);
         }
         r.put("protokoll_ende", letzteZeilen(new File(jobdir, "log.txt"), 5));
+        // DAS GANZE PROTOKOLL ALS ARCHIV (23.12.2026): log.tgz ueber den
+        // Dateiweg, mit nr/groesse/sha256. Fehlt es (Lauf endete vor dieser
+        // Fassung oder der Upload scheiterte), wird es hier einmal nachgeholt;
+        // laeuft der Job noch, gibt es noch keins.
+        String zust = st.getOrDefault("zustand", "unbekannt");
+        if (!"genommen".equals(zust) && !"wartet".equals(zust)
+                && !"laeuft".equals(zust)) {
+            try {
+                String nrS = st.get("log_nr");
+                if (nrS == null || nrS.isEmpty()) {
+                    RunnerConfig cfg = RunnerConfig.laden(getFilesDir());
+                    Gateway gw = new Gateway(cfg.urls, cfg.token);
+                    File tgz = LogArchiv.pack(jobdir, k);
+                    String logName = k + "-log.tgz";
+                    JSONObject lup = gw.hochladen(tgz, logName, von);
+                    st.put("log_datei", logName);
+                    st.put("log_nr", String.valueOf(lup.optLong("nr")));
+                    st.put("log_groesse", String.valueOf(lup.optLong("groesse")));
+                    st.put("log_sha256", lup.optString("sha256"));
+                    stateSchreiben(jobdir, st);
+                }
+                if (st.get("log_nr") != null && !st.get("log_nr").isEmpty()) {
+                    JSONObject lo = new JSONObject();
+                    lo.put("datei", st.get("log_datei"));
+                    lo.put("nr", parseLong(st.get("log_nr"), -1));
+                    lo.put("groesse", parseLong(st.get("log_groesse"), -1));
+                    lo.put("sha256", st.get("log_sha256"));
+                    lo.put("hinweis", "volle Logs als tar.gz ueber den Dateiweg: gross.sh holen --nr <nr>");
+                    r.put("protokoll", lo);
+                }
+            } catch (Exception e) {
+                r.put("protokoll", JSONObject.NULL);
+            }
+        }
         return r;
     }
 
@@ -735,7 +769,27 @@ public class RunnerService extends Service {
                 belegTeil = " beleg=" + kette + " nr=" + up.optLong("nr")
                         + " groesse=" + up.optLong("groesse") + " sha256=" + up.optString("sha256");
             }
-            String text = "rc=" + rc + " dauer=" + dauer + " kennung=" + a.kennung + belegTeil;
+            String logTeil = "";
+            // DAS GANZE PROTOKOLL (23.12.2026): nicht nur die letzten fuenf
+            // Zeilen. log.txt und die Ausgabedatei(en) der Belegstufen (work/
+            // *ausgabe*) werden als log.tgz gepackt und ueber den Dateiweg
+            // hochgeladen, wie der Beleg. Scheitert das, bleibt der Lauf
+            // gueltig -- der Grund steht in der Ergebniszeile.
+            try {
+                File tgz = LogArchiv.pack(jobdir, a.kennung);
+                String logName = a.kennung + "-log.tgz";
+                JSONObject lup = gw.hochladen(tgz, logName, von);
+                st.put("log_datei", logName);
+                st.put("log_nr", String.valueOf(lup.optLong("nr")));
+                st.put("log_groesse", String.valueOf(lup.optLong("groesse")));
+                st.put("log_sha256", lup.optString("sha256"));
+                logTeil = " log=" + logName + " nr=" + lup.optLong("nr")
+                        + " groesse=" + lup.optLong("groesse")
+                        + " sha256=" + lup.optString("sha256");
+            } catch (Exception le) {
+                logTeil = " log=NICHT_HOCHGELADEN(" + Gateway.kurz(le.getMessage()) + ")";
+            }
+            String text = "rc=" + rc + " dauer=" + dauer + " kennung=" + a.kennung + belegTeil + logTeil;
             if (abbrechen) {
                 st.put("zustand", "abgebrochen");
                 gw.senden(cfg.instanz, von, "CI " + a.kennung + ": abgebrochen", text);
